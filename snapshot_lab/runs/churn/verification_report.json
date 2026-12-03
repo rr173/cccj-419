@@ -1,0 +1,159 @@
+{
+  "frozen_verified": [
+    {
+      "common_instant": 8.1647,
+      "frozen_hash": "5b55918f74c1566e891e6e40f4b8779e52396b85bbebd91d8797432c89787e57",
+      "intersection": {
+        "from": 8.1647,
+        "until": 8.7376
+      },
+      "resamples": 1,
+      "snap_id": "S-churn-1",
+      "steps_used": 14,
+      "versions": {
+        "T1": 4,
+        "T2": 2,
+        "T3": 3
+      }
+    },
+    {
+      "common_instant": 15.4802,
+      "frozen_hash": "b93fc45b8cebac7464bfcf2bab2cd2fb974fc644116ab5d1497203a3aacfbb6b",
+      "intersection": {
+        "from": 15.4802,
+        "until": 16.0149
+      },
+      "resamples": 1,
+      "snap_id": "S-churn-2",
+      "steps_used": 14,
+      "versions": {
+        "T1": 7,
+        "T2": 4,
+        "T3": 3
+      }
+    },
+    {
+      "common_instant": 30.2315,
+      "frozen_hash": "3aeb7743b4cbe6160a55e979c475152e26116ebbe80157747709f2458577a33b",
+      "intersection": {
+        "from": 30.2315,
+        "until": 30.5557
+      },
+      "resamples": 3,
+      "snap_id": "S-churn-3",
+      "steps_used": 30,
+      "versions": {
+        "T1": 9,
+        "T2": 6,
+        "T3": 9
+      }
+    },
+    {
+      "common_instant": 34.5126,
+      "frozen_hash": "0e339fbe843f955e5c567cb012997be3a8fde1f3cf1559a3177eb029ec7dd56f",
+      "intersection": {
+        "from": 34.5126,
+        "until": 35.016
+      },
+      "resamples": 2,
+      "snap_id": "S-churn-4",
+      "steps_used": 22,
+      "versions": {
+        "T1": 10,
+        "T2": 7,
+        "T3": 10
+      }
+    },
+    {
+      "common_instant": 36.4451,
+      "frozen_hash": "efe821b208305c15a0f8ab524889852cbd3b098a81c100a23f4fd8da56202c24",
+      "intersection": {
+        "from": 36.4451,
+        "until": 36.6978
+      },
+      "resamples": 0,
+      "snap_id": "S-churn-5",
+      "steps_used": 6,
+      "versions": {
+        "T1": 10,
+        "T2": 8,
+        "T3": 10
+      }
+    },
+    {
+      "common_instant": 44.3772,
+      "frozen_hash": "aeb5bc2330ebff3a00000d02a81f2f88b6eb41eb9c6c802155f17599fe228e60",
+      "intersection": {
+        "from": 44.3772,
+        "until": 45.089
+      },
+      "resamples": 0,
+      "snap_id": "S-churn-6",
+      "steps_used": 6,
+      "versions": {
+        "T1": 11,
+        "T2": 10,
+        "T3": 12
+      }
+    },
+    {
+      "common_instant": 55.8002,
+      "frozen_hash": "a41898783967737ec2632232d31c713f99b601b5db2e371d12ee8a940d68c7e0",
+      "intersection": {
+        "from": 55.8002,
+        "until": 56.2822
+      },
+      "resamples": 2,
+      "snap_id": "S-churn-7",
+      "steps_used": 22,
+      "versions": {
+        "T1": 13,
+        "T2": 14,
+        "T3": 14
+      }
+    }
+  ],
+  "hash_chains_ok": true,
+  "messages_paired": 270,
+  "messages_sent": 270,
+  "naive_findings": [],
+  "scenario": "churn",
+  "scorable_diffs": [
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 18,
+      "from": "S-churn-1",
+      "to": "S-churn-2"
+    },
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 27,
+      "from": "S-churn-2",
+      "to": "S-churn-3"
+    },
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 27,
+      "from": "S-churn-3",
+      "to": "S-churn-4"
+    },
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 9,
+      "from": "S-churn-4",
+      "to": "S-churn-5"
+    },
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 27,
+      "from": "S-churn-5",
+      "to": "S-churn-6"
+    },
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 27,
+      "from": "S-churn-6",
+      "to": "S-churn-7"
+    }
+  ]
+}

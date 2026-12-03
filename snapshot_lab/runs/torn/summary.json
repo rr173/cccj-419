@@ -1,0 +1,26 @@
+{
+  "end_time": 19.77194272394839,
+  "frozen_count": 4,
+  "frozen_snap_ids": [
+    "S-churn-a",
+    "S-churn-b",
+    "S-torn-1",
+    "S-torn-2"
+  ],
+  "network_messages_dropped": 0,
+  "network_messages_sent": 72,
+  "note": "题面反例：(1,2) 从未同时上屏",
+  "resamples": {
+    "S-churn-a": 1,
+    "S-churn-b": 0,
+    "S-torn-1": 0,
+    "S-torn-2": 0
+  },
+  "scenario": "torn",
+  "steps_used": {
+    "S-churn-a": 10,
+    "S-churn-b": 4,
+    "S-torn-1": 4,
+    "S-torn-2": 4
+  }
+}

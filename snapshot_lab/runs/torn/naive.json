@@ -1,0 +1,131 @@
+{
+  "naive_snapshots": [
+    {
+      "coexistent_in_truth": false,
+      "finished_at": 8.0,
+      "reads": [
+        {
+          "grid": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "read_at": 1.7555,
+          "tag": "left_first",
+          "terminal": "L",
+          "version": 1
+        },
+        {
+          "grid": [
+            2,
+            2,
+            2,
+            2
+          ],
+          "read_at": 7.6651,
+          "tag": "right_second",
+          "terminal": "R",
+          "version": 2
+        }
+      ],
+      "req_id": "N-torn-12",
+      "tuple_versions": {
+        "L": 1,
+        "R": 2
+      }
+    },
+    {
+      "coexistent_in_truth": true,
+      "finished_at": 11.6991,
+      "reads": [
+        {
+          "grid": [
+            2,
+            2,
+            2,
+            2
+          ],
+          "read_at": 10.8773,
+          "terminal": "L",
+          "version": 2
+        },
+        {
+          "grid": [
+            2,
+            2,
+            2,
+            2
+          ],
+          "read_at": 11.6991,
+          "terminal": "R",
+          "version": 2
+        }
+      ],
+      "req_id": "N-churn-1",
+      "tuple_versions": {
+        "L": 2,
+        "R": 2
+      }
+    },
+    {
+      "coexistent_in_truth": true,
+      "finished_at": 14.6331,
+      "reads": [
+        {
+          "grid": [
+            3,
+            3,
+            3,
+            3
+          ],
+          "read_at": 13.7719,
+          "terminal": "L",
+          "version": 3
+        },
+        {
+          "grid": [
+            4,
+            4,
+            4,
+            4
+          ],
+          "read_at": 14.6331,
+          "terminal": "R",
+          "version": 3
+        }
+      ],
+      "req_id": "N-churn-2",
+      "tuple_versions": {
+        "L": 3,
+        "R": 3
+      }
+    }
+  ],
+  "single_reads": [
+    {
+      "grid": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "read_at": 1.7555,
+      "tag": "left_first",
+      "terminal": "L",
+      "version": 1
+    },
+    {
+      "grid": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "read_at": 7.6651,
+      "tag": "right_second",
+      "terminal": "R",
+      "version": 2
+    }
+  ]
+}

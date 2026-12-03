@@ -1,0 +1,836 @@
+{
+  "S-str-1": {
+    "common_instant": 16.9662,
+    "frozen_at": 18.2349,
+    "frozen_hash": "2149166674f488222d06552e9038ed6f84ecf7febd57537e08596f21180b9ac5",
+    "intersection": {
+      "from": 16.9662,
+      "until": 17.3514
+    },
+    "label": "before_partition",
+    "members": [
+      "T1",
+      "T2",
+      "T3"
+    ],
+    "resample_history": [
+      {
+        "failed_generation": 1,
+        "reason": "display_changed",
+        "terminal": "T2"
+      },
+      {
+        "failed_generation": 2,
+        "reason": "display_changed",
+        "terminal": "T3"
+      },
+      {
+        "failed_generation": 3,
+        "reason": "display_changed",
+        "terminal": "T3"
+      }
+    ],
+    "snap_id": "S-str-1",
+    "steps_used": 24,
+    "tuple": {
+      "T1": {
+        "end_event": null,
+        "grid": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "shown_from": 12.1319,
+        "shown_to": null,
+        "start_event": "chg-000200",
+        "terminal": "T1",
+        "vclock": {
+          "T1": 3
+        },
+        "version": 3
+      },
+      "T2": {
+        "end_event": null,
+        "grid": [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        "shown_from": 15.7382,
+        "shown_to": null,
+        "start_event": "chg-000245",
+        "terminal": "T2",
+        "vclock": {
+          "T2": 5
+        },
+        "version": 5
+      },
+      "T3": {
+        "end_event": null,
+        "grid": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ],
+        "shown_from": 14.2956,
+        "shown_to": null,
+        "start_event": "chg-000209",
+        "terminal": "T3",
+        "vclock": {
+          "T3": 4
+        },
+        "version": 4
+      }
+    },
+    "witnesses": {
+      "T1": {
+        "confirmed_at": 17.8094,
+        "generation": 3,
+        "observed_at": 16.7634,
+        "shown_from": 12.1319,
+        "shown_to_open": null
+      },
+      "T2": {
+        "confirmed_at": 17.3514,
+        "generation": 4,
+        "observed_at": 16.7588,
+        "shown_from": 15.7382,
+        "shown_to_open": null
+      },
+      "T3": {
+        "confirmed_at": 17.6491,
+        "generation": 5,
+        "observed_at": 16.9662,
+        "shown_from": 14.2956,
+        "shown_to_open": null
+      }
+    }
+  },
+  "S-str-2": {
+    "common_instant": 16.3886,
+    "frozen_at": 17.3462,
+    "frozen_hash": "544cb7150bd8a5193c1b70a492c978d91209134ca956799295b8187ab5a8d4ae",
+    "intersection": {
+      "from": 16.3886,
+      "until": 16.9092
+    },
+    "label": "during_partition",
+    "members": [
+      "T1",
+      "T2",
+      "T3"
+    ],
+    "resample_history": [],
+    "snap_id": "S-str-2",
+    "steps_used": 12,
+    "tuple": {
+      "T1": {
+        "end_event": null,
+        "grid": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "shown_from": 12.1319,
+        "shown_to": null,
+        "start_event": "chg-000200",
+        "terminal": "T1",
+        "vclock": {
+          "T1": 3
+        },
+        "version": 3
+      },
+      "T2": {
+        "end_event": null,
+        "grid": [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        "shown_from": 15.7382,
+        "shown_to": null,
+        "start_event": "chg-000245",
+        "terminal": "T2",
+        "vclock": {
+          "T2": 5
+        },
+        "version": 5
+      },
+      "T3": {
+        "end_event": null,
+        "grid": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ],
+        "shown_from": 14.2956,
+        "shown_to": null,
+        "start_event": "chg-000209",
+        "terminal": "T3",
+        "vclock": {
+          "T3": 4
+        },
+        "version": 4
+      }
+    },
+    "witnesses": {
+      "T1": {
+        "confirmed_at": 16.9092,
+        "generation": 2,
+        "observed_at": 16.3773,
+        "shown_from": 12.1319,
+        "shown_to_open": null
+      },
+      "T2": {
+        "confirmed_at": 17.0256,
+        "generation": 2,
+        "observed_at": 16.3886,
+        "shown_from": 15.7382,
+        "shown_to_open": null
+      },
+      "T3": {
+        "confirmed_at": 16.9789,
+        "generation": 2,
+        "observed_at": 16.3754,
+        "shown_from": 14.2956,
+        "shown_to_open": null
+      }
+    }
+  },
+  "S-str-3": {
+    "common_instant": 29.828,
+    "frozen_at": 31.3924,
+    "frozen_hash": "403212b5272a5a2cda6d0103679b9f6b6dc414b0070918377e3f07be3555c83d",
+    "intersection": {
+      "from": 29.828,
+      "until": 30.5137
+    },
+    "label": "partition_2",
+    "members": [
+      "T1",
+      "T2",
+      "T3"
+    ],
+    "resample_history": [],
+    "snap_id": "S-str-3",
+    "steps_used": 12,
+    "tuple": {
+      "T1": {
+        "end_event": null,
+        "grid": [
+          7,
+          7,
+          7,
+          7,
+          7,
+          7
+        ],
+        "shown_from": 24.7665,
+        "shown_to": null,
+        "start_event": "chg-000469",
+        "terminal": "T1",
+        "vclock": {
+          "T1": 7
+        },
+        "version": 7
+      },
+      "T2": {
+        "end_event": null,
+        "grid": [
+          8,
+          8,
+          8,
+          8,
+          8,
+          8
+        ],
+        "shown_from": 29.2829,
+        "shown_to": null,
+        "start_event": "chg-000493",
+        "terminal": "T2",
+        "vclock": {
+          "T2": 8
+        },
+        "version": 8
+      },
+      "T3": {
+        "end_event": null,
+        "grid": [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        "shown_from": 27.3494,
+        "shown_to": null,
+        "start_event": "chg-000476",
+        "terminal": "T3",
+        "vclock": {
+          "T3": 5
+        },
+        "version": 5
+      }
+    },
+    "witnesses": {
+      "T1": {
+        "confirmed_at": 30.9784,
+        "generation": 2,
+        "observed_at": 29.8273,
+        "shown_from": 24.7665,
+        "shown_to_open": null
+      },
+      "T2": {
+        "confirmed_at": 30.5137,
+        "generation": 2,
+        "observed_at": 29.6761,
+        "shown_from": 29.2829,
+        "shown_to_open": null
+      },
+      "T3": {
+        "confirmed_at": 30.8664,
+        "generation": 2,
+        "observed_at": 29.828,
+        "shown_from": 27.3494,
+        "shown_to_open": null
+      }
+    }
+  },
+  "S-str-4": {
+    "common_instant": 38.2939,
+    "frozen_at": 39.3409,
+    "frozen_hash": "888931bc20ae9adc1293a9e4f93fcc93685beb980b0ed325bdd776e9ccab25c5",
+    "intersection": {
+      "from": 38.2939,
+      "until": 38.6162
+    },
+    "label": "around_reboot",
+    "members": [
+      "T1",
+      "T2",
+      "T3"
+    ],
+    "resample_history": [
+      {
+        "failed_generation": 1,
+        "reason": "display_changed",
+        "terminal": "T1"
+      }
+    ],
+    "snap_id": "S-str-4",
+    "steps_used": 20,
+    "tuple": {
+      "T1": {
+        "end_event": null,
+        "grid": [
+          9,
+          9,
+          9,
+          9,
+          9,
+          9
+        ],
+        "shown_from": 37.5118,
+        "shown_to": null,
+        "start_event": "chg-000708",
+        "terminal": "T1",
+        "vclock": {
+          "T1": 9
+        },
+        "version": 9
+      },
+      "T2": {
+        "end_event": null,
+        "grid": [
+          9,
+          9,
+          9,
+          9,
+          9,
+          9
+        ],
+        "shown_from": 35.6511,
+        "shown_to": null,
+        "start_event": "chg-000680",
+        "terminal": "T2",
+        "vclock": {
+          "T2": 9
+        },
+        "version": 9
+      },
+      "T3": {
+        "end_event": null,
+        "grid": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6
+        ],
+        "shown_from": 33.9218,
+        "shown_to": null,
+        "start_event": "chg-000644",
+        "terminal": "T3",
+        "vclock": {
+          "T3": 6
+        },
+        "version": 6
+      }
+    },
+    "witnesses": {
+      "T1": {
+        "confirmed_at": 38.9885,
+        "generation": 4,
+        "observed_at": 38.2574,
+        "shown_from": 37.5118,
+        "shown_to_open": null
+      },
+      "T2": {
+        "confirmed_at": 38.7986,
+        "generation": 3,
+        "observed_at": 38.2939,
+        "shown_from": 35.6511,
+        "shown_to_open": null
+      },
+      "T3": {
+        "confirmed_at": 38.6162,
+        "generation": 3,
+        "observed_at": 37.9252,
+        "shown_from": 33.9218,
+        "shown_to_open": null
+      }
+    }
+  },
+  "S-str-5": {
+    "common_instant": 42.4797,
+    "frozen_at": 43.5942,
+    "frozen_hash": "48eb68ceda4b87251abe15fcdfce6eeebbeb48ea75ca707509712412692c3b33",
+    "intersection": {
+      "from": 42.4797,
+      "until": 42.7049
+    },
+    "label": "post_recovery_1",
+    "members": [
+      "T1",
+      "T2",
+      "T3"
+    ],
+    "resample_history": [
+      {
+        "failed_generation": 1,
+        "reason": "display_changed",
+        "terminal": "T1"
+      }
+    ],
+    "snap_id": "S-str-5",
+    "steps_used": 14,
+    "tuple": {
+      "T1": {
+        "end_event": null,
+        "grid": [
+          10,
+          10,
+          10,
+          10,
+          10,
+          10
+        ],
+        "shown_from": 40.6182,
+        "shown_to": null,
+        "start_event": "chg-000820",
+        "terminal": "T1",
+        "vclock": {
+          "T1": 10
+        },
+        "version": 10
+      },
+      "T2": {
+        "end_event": null,
+        "grid": [
+          11,
+          11,
+          11,
+          11,
+          11,
+          11
+        ],
+        "shown_from": 42.418,
+        "shown_to": null,
+        "start_event": "chg-000884",
+        "terminal": "T2",
+        "vclock": {
+          "T2": 11
+        },
+        "version": 11
+      },
+      "T3": {
+        "end_event": null,
+        "grid": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6
+        ],
+        "shown_from": 33.9218,
+        "shown_to": null,
+        "start_event": "chg-000644",
+        "terminal": "T3",
+        "vclock": {
+          "T3": 6
+        },
+        "version": 6
+      }
+    },
+    "witnesses": {
+      "T1": {
+        "confirmed_at": 42.7049,
+        "generation": 3,
+        "observed_at": 42.2804,
+        "shown_from": 40.6182,
+        "shown_to_open": null
+      },
+      "T2": {
+        "confirmed_at": 43.2255,
+        "generation": 2,
+        "observed_at": 42.4797,
+        "shown_from": 42.418,
+        "shown_to_open": null
+      },
+      "T3": {
+        "confirmed_at": 43.0138,
+        "generation": 2,
+        "observed_at": 42.2545,
+        "shown_from": 33.9218,
+        "shown_to_open": null
+      }
+    }
+  },
+  "S-str-6": {
+    "common_instant": 48.5444,
+    "frozen_at": 49.8581,
+    "frozen_hash": "3d37168fe97a897645d2f669af5d5248d91c599fe9784b737b1523019ce7bf79",
+    "intersection": {
+      "from": 48.5444,
+      "until": 48.959
+    },
+    "label": "post_recovery_2",
+    "members": [
+      "T1",
+      "T2",
+      "T3"
+    ],
+    "resample_history": [],
+    "snap_id": "S-str-6",
+    "steps_used": 6,
+    "tuple": {
+      "T1": {
+        "end_event": null,
+        "grid": [
+          11,
+          11,
+          11,
+          11,
+          11,
+          11
+        ],
+        "shown_from": 45.8521,
+        "shown_to": null,
+        "start_event": "chg-000949",
+        "terminal": "T1",
+        "vclock": {
+          "T1": 11
+        },
+        "version": 11
+      },
+      "T2": {
+        "end_event": null,
+        "grid": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "shown_from": 48.517,
+        "shown_to": null,
+        "start_event": "chg-000971",
+        "terminal": "T2",
+        "vclock": {
+          "T2": 12
+        },
+        "version": 12
+      },
+      "T3": {
+        "end_event": null,
+        "grid": [
+          8,
+          8,
+          8,
+          8,
+          8,
+          8
+        ],
+        "shown_from": 47.1976,
+        "shown_to": null,
+        "start_event": "chg-000951",
+        "terminal": "T3",
+        "vclock": {
+          "T3": 8
+        },
+        "version": 8
+      }
+    },
+    "witnesses": {
+      "T1": {
+        "confirmed_at": 49.1059,
+        "generation": 1,
+        "observed_at": 48.3236,
+        "shown_from": 45.8521,
+        "shown_to_open": null
+      },
+      "T2": {
+        "confirmed_at": 49.2998,
+        "generation": 1,
+        "observed_at": 48.5444,
+        "shown_from": 48.517,
+        "shown_to_open": null
+      },
+      "T3": {
+        "confirmed_at": 48.959,
+        "generation": 1,
+        "observed_at": 48.1849,
+        "shown_from": 47.1976,
+        "shown_to_open": null
+      }
+    }
+  },
+  "S-str-7": {
+    "common_instant": 59.3489,
+    "frozen_at": 60.7084,
+    "frozen_hash": "12a4340792329074516ad8f13fefe6be13c4c71370ec6fcff06fe4501cd49680",
+    "intersection": {
+      "from": 59.3489,
+      "until": 59.9093
+    },
+    "label": "post_recovery_3",
+    "members": [
+      "T1",
+      "T2",
+      "T3"
+    ],
+    "resample_history": [
+      {
+        "failed_generation": 1,
+        "reason": "display_changed",
+        "terminal": "T3"
+      }
+    ],
+    "snap_id": "S-str-7",
+    "steps_used": 14,
+    "tuple": {
+      "T1": {
+        "end_event": null,
+        "grid": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "shown_from": 50.1895,
+        "shown_to": null,
+        "start_event": "chg-001018",
+        "terminal": "T1",
+        "vclock": {
+          "T1": 12
+        },
+        "version": 12
+      },
+      "T2": {
+        "end_event": null,
+        "grid": [
+          14,
+          14,
+          14,
+          14,
+          14,
+          14
+        ],
+        "shown_from": 54.6725,
+        "shown_to": null,
+        "start_event": "chg-001038",
+        "terminal": "T2",
+        "vclock": {
+          "T2": 14
+        },
+        "version": 14
+      },
+      "T3": {
+        "end_event": null,
+        "grid": [
+          10,
+          10,
+          10,
+          10,
+          10,
+          10
+        ],
+        "shown_from": 58.519,
+        "shown_to": null,
+        "start_event": "chg-001110",
+        "terminal": "T3",
+        "vclock": {
+          "T3": 10
+        },
+        "version": 10
+      }
+    },
+    "witnesses": {
+      "T1": {
+        "confirmed_at": 60.3177,
+        "generation": 2,
+        "observed_at": 59.3489,
+        "shown_from": 50.1895,
+        "shown_to_open": null
+      },
+      "T2": {
+        "confirmed_at": 60.111,
+        "generation": 2,
+        "observed_at": 59.1921,
+        "shown_from": 54.6725,
+        "shown_to_open": null
+      },
+      "T3": {
+        "confirmed_at": 59.9093,
+        "generation": 3,
+        "observed_at": 58.9772,
+        "shown_from": 58.519,
+        "shown_to_open": null
+      }
+    }
+  },
+  "S-str-8": {
+    "common_instant": 64.562,
+    "frozen_at": 65.9488,
+    "frozen_hash": "948cdd3256dd8e3f8548c510d618ccbc95fd53f7d60385a9b93b67333008d9c0",
+    "intersection": {
+      "from": 64.562,
+      "until": 64.8297
+    },
+    "label": "post_recovery_4",
+    "members": [
+      "T1",
+      "T2",
+      "T3"
+    ],
+    "resample_history": [],
+    "snap_id": "S-str-8",
+    "steps_used": 6,
+    "tuple": {
+      "T1": {
+        "end_event": null,
+        "grid": [
+          13,
+          13,
+          13,
+          13,
+          13,
+          13
+        ],
+        "shown_from": 60.5686,
+        "shown_to": null,
+        "start_event": "chg-001163",
+        "terminal": "T1",
+        "vclock": {
+          "T1": 13
+        },
+        "version": 13
+      },
+      "T2": {
+        "end_event": null,
+        "grid": [
+          14,
+          14,
+          14,
+          14,
+          14,
+          14
+        ],
+        "shown_from": 54.6725,
+        "shown_to": null,
+        "start_event": "chg-001038",
+        "terminal": "T2",
+        "vclock": {
+          "T2": 14
+        },
+        "version": 14
+      },
+      "T3": {
+        "end_event": null,
+        "grid": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "shown_from": 64.0554,
+        "shown_to": null,
+        "start_event": "chg-001208",
+        "terminal": "T3",
+        "vclock": {
+          "T3": 12
+        },
+        "version": 12
+      }
+    },
+    "witnesses": {
+      "T1": {
+        "confirmed_at": 65.5961,
+        "generation": 1,
+        "observed_at": 64.562,
+        "shown_from": 60.5686,
+        "shown_to_open": null
+      },
+      "T2": {
+        "confirmed_at": 64.8297,
+        "generation": 1,
+        "observed_at": 64.2562,
+        "shown_from": 54.6725,
+        "shown_to_open": null
+      },
+      "T3": {
+        "confirmed_at": 65.3685,
+        "generation": 1,
+        "observed_at": 64.2642,
+        "shown_from": 64.0554,
+        "shown_to_open": null
+      }
+    }
+  }
+}

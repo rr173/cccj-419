@@ -1,0 +1,117 @@
+{
+  "frozen_verified": [
+    {
+      "common_instant": 14.7484,
+      "frozen_hash": "0c79385d30e3b7ef557e6329e0c934b9f479de7501e08657a4858f06ba6c99bd",
+      "intersection": {
+        "from": 14.7484,
+        "until": 15.2928
+      },
+      "resamples": 1,
+      "snap_id": "S-churn-a",
+      "steps_used": 10,
+      "versions": {
+        "L": 4,
+        "R": 3
+      }
+    },
+    {
+      "common_instant": 15.0811,
+      "frozen_hash": "7ba9f0b4ba80b1b843c7883a60473518280d95d426cb827c096e4d00ba86c948",
+      "intersection": {
+        "from": 15.0811,
+        "until": 15.6814
+      },
+      "resamples": 0,
+      "snap_id": "S-churn-b",
+      "steps_used": 4,
+      "versions": {
+        "L": 4,
+        "R": 3
+      }
+    },
+    {
+      "common_instant": 2.0659,
+      "frozen_hash": "ddcad2da3c226cb5d1685e597c1cfeed53212eab23c00be5aab1fff109889256",
+      "intersection": {
+        "from": 2.0659,
+        "until": 2.4712
+      },
+      "resamples": 0,
+      "snap_id": "S-torn-1",
+      "steps_used": 4,
+      "versions": {
+        "L": 1,
+        "R": 1
+      }
+    },
+    {
+      "common_instant": 6.962,
+      "frozen_hash": "67802f2cad647e4a9098e303b96b00ac7d8fec1dad394048d6ce3abeddd80609",
+      "intersection": {
+        "from": 6.962,
+        "until": 7.6878
+      },
+      "resamples": 0,
+      "snap_id": "S-torn-2",
+      "steps_used": 4,
+      "versions": {
+        "L": 2,
+        "R": 2
+      }
+    }
+  ],
+  "hash_chains_ok": true,
+  "messages_paired": 72,
+  "messages_sent": 72,
+  "naive_findings": [
+    {
+      "recorded_flag": false,
+      "req_id": "N-torn-12",
+      "truth_coexistent": false,
+      "tuple_versions": {
+        "L": 1,
+        "R": 2
+      }
+    },
+    {
+      "recorded_flag": true,
+      "req_id": "N-churn-1",
+      "truth_coexistent": true,
+      "tuple_versions": {
+        "L": 2,
+        "R": 2
+      }
+    },
+    {
+      "recorded_flag": true,
+      "req_id": "N-churn-2",
+      "truth_coexistent": true,
+      "tuple_versions": {
+        "L": 3,
+        "R": 3
+      }
+    }
+  ],
+  "scenario": "torn",
+  "scorable_diffs": [
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 0,
+      "from": "S-churn-a",
+      "to": "S-churn-b"
+    },
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 8,
+      "from": "S-churn-b",
+      "to": "S-torn-1"
+    },
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 8,
+      "from": "S-torn-1",
+      "to": "S-torn-2"
+    }
+  ]
+}

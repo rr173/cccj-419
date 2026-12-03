@@ -1,0 +1,38 @@
+{
+  "end_time": 69.83466915987496,
+  "frozen_count": 8,
+  "frozen_snap_ids": [
+    "S-str-1",
+    "S-str-2",
+    "S-str-3",
+    "S-str-4",
+    "S-str-5",
+    "S-str-6",
+    "S-str-7",
+    "S-str-8"
+  ],
+  "network_messages_dropped": 17,
+  "network_messages_sent": 281,
+  "note": "两段有限分区 + 一次终端重启",
+  "resamples": {
+    "S-str-1": 3,
+    "S-str-2": 0,
+    "S-str-3": 0,
+    "S-str-4": 1,
+    "S-str-5": 1,
+    "S-str-6": 0,
+    "S-str-7": 1,
+    "S-str-8": 0
+  },
+  "scenario": "stress",
+  "steps_used": {
+    "S-str-1": 24,
+    "S-str-2": 12,
+    "S-str-3": 12,
+    "S-str-4": 20,
+    "S-str-5": 14,
+    "S-str-6": 6,
+    "S-str-7": 14,
+    "S-str-8": 6
+  }
+}

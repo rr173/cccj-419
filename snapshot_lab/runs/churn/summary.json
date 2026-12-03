@@ -1,0 +1,35 @@
+{
+  "end_time": 57.86453920710916,
+  "frozen_count": 7,
+  "frozen_snap_ids": [
+    "S-churn-1",
+    "S-churn-2",
+    "S-churn-3",
+    "S-churn-4",
+    "S-churn-5",
+    "S-churn-6",
+    "S-churn-7"
+  ],
+  "network_messages_dropped": 0,
+  "network_messages_sent": 270,
+  "note": "管理端持续改图，无静止等待",
+  "resamples": {
+    "S-churn-1": 1,
+    "S-churn-2": 1,
+    "S-churn-3": 3,
+    "S-churn-4": 2,
+    "S-churn-5": 0,
+    "S-churn-6": 0,
+    "S-churn-7": 2
+  },
+  "scenario": "churn",
+  "steps_used": {
+    "S-churn-1": 14,
+    "S-churn-2": 14,
+    "S-churn-3": 30,
+    "S-churn-4": 22,
+    "S-churn-5": 6,
+    "S-churn-6": 6,
+    "S-churn-7": 22
+  }
+}

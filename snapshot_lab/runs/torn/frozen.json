@@ -1,0 +1,284 @@
+{
+  "S-churn-a": {
+    "common_instant": 14.7484,
+    "frozen_at": 15.9468,
+    "frozen_hash": "0c79385d30e3b7ef557e6329e0c934b9f479de7501e08657a4858f06ba6c99bd",
+    "intersection": {
+      "from": 14.7484,
+      "until": 15.2928
+    },
+    "label": "churn_a",
+    "members": [
+      "L",
+      "R"
+    ],
+    "resample_history": [
+      {
+        "failed_generation": 1,
+        "reason": "display_changed",
+        "terminal": "R"
+      }
+    ],
+    "snap_id": "S-churn-a",
+    "steps_used": 10,
+    "tuple": {
+      "L": {
+        "end_event": null,
+        "grid": [
+          5,
+          5,
+          5,
+          5
+        ],
+        "shown_from": 14.0,
+        "shown_to": null,
+        "start_event": "chg-000202",
+        "terminal": "L",
+        "vclock": {
+          "L": 4
+        },
+        "version": 4
+      },
+      "R": {
+        "end_event": null,
+        "grid": [
+          4,
+          4,
+          4,
+          4
+        ],
+        "shown_from": 12.5,
+        "shown_to": null,
+        "start_event": "chg-000167",
+        "terminal": "R",
+        "vclock": {
+          "R": 3
+        },
+        "version": 3
+      }
+    },
+    "witnesses": {
+      "L": {
+        "confirmed_at": 15.6472,
+        "generation": 2,
+        "observed_at": 14.6543,
+        "shown_from": 14.0,
+        "shown_to_open": null
+      },
+      "R": {
+        "confirmed_at": 15.2928,
+        "generation": 3,
+        "observed_at": 14.7484,
+        "shown_from": 12.5,
+        "shown_to_open": null
+      }
+    }
+  },
+  "S-churn-b": {
+    "common_instant": 15.0811,
+    "frozen_at": 16.3028,
+    "frozen_hash": "7ba9f0b4ba80b1b843c7883a60473518280d95d426cb827c096e4d00ba86c948",
+    "intersection": {
+      "from": 15.0811,
+      "until": 15.6814
+    },
+    "label": "churn_b",
+    "members": [
+      "L",
+      "R"
+    ],
+    "resample_history": [],
+    "snap_id": "S-churn-b",
+    "steps_used": 4,
+    "tuple": {
+      "L": {
+        "end_event": null,
+        "grid": [
+          5,
+          5,
+          5,
+          5
+        ],
+        "shown_from": 14.0,
+        "shown_to": null,
+        "start_event": "chg-000202",
+        "terminal": "L",
+        "vclock": {
+          "L": 4
+        },
+        "version": 4
+      },
+      "R": {
+        "end_event": null,
+        "grid": [
+          4,
+          4,
+          4,
+          4
+        ],
+        "shown_from": 12.5,
+        "shown_to": null,
+        "start_event": "chg-000167",
+        "terminal": "R",
+        "vclock": {
+          "R": 3
+        },
+        "version": 3
+      }
+    },
+    "witnesses": {
+      "L": {
+        "confirmed_at": 15.6814,
+        "generation": 1,
+        "observed_at": 15.0811,
+        "shown_from": 14.0,
+        "shown_to_open": null
+      },
+      "R": {
+        "confirmed_at": 15.8117,
+        "generation": 1,
+        "observed_at": 15.0313,
+        "shown_from": 12.5,
+        "shown_to_open": null
+      }
+    }
+  },
+  "S-torn-1": {
+    "common_instant": 2.0659,
+    "frozen_at": 3.4205,
+    "frozen_hash": "ddcad2da3c226cb5d1685e597c1cfeed53212eab23c00be5aab1fff109889256",
+    "intersection": {
+      "from": 2.0659,
+      "until": 2.4712
+    },
+    "label": "early",
+    "members": [
+      "L",
+      "R"
+    ],
+    "resample_history": [],
+    "snap_id": "S-torn-1",
+    "steps_used": 4,
+    "tuple": {
+      "L": {
+        "end_event": null,
+        "grid": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "shown_from": 0.0,
+        "shown_to": null,
+        "start_event": "INIT",
+        "terminal": "L",
+        "vclock": {
+          "L": 1
+        },
+        "version": 1
+      },
+      "R": {
+        "end_event": null,
+        "grid": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "shown_from": 0.0,
+        "shown_to": null,
+        "start_event": "INIT",
+        "terminal": "R",
+        "vclock": {
+          "R": 1
+        },
+        "version": 1
+      }
+    },
+    "witnesses": {
+      "L": {
+        "confirmed_at": 2.9137,
+        "generation": 1,
+        "observed_at": 2.0659,
+        "shown_from": 0.0,
+        "shown_to_open": null
+      },
+      "R": {
+        "confirmed_at": 2.4712,
+        "generation": 1,
+        "observed_at": 1.8595,
+        "shown_from": 0.0,
+        "shown_to_open": null
+      }
+    }
+  },
+  "S-torn-2": {
+    "common_instant": 6.962,
+    "frozen_at": 8.0756,
+    "frozen_hash": "67802f2cad647e4a9098e303b96b00ac7d8fec1dad394048d6ce3abeddd80609",
+    "intersection": {
+      "from": 6.962,
+      "until": 7.6878
+    },
+    "label": "late",
+    "members": [
+      "L",
+      "R"
+    ],
+    "resample_history": [],
+    "snap_id": "S-torn-2",
+    "steps_used": 4,
+    "tuple": {
+      "L": {
+        "end_event": null,
+        "grid": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "shown_from": 3.0,
+        "shown_to": null,
+        "start_event": "chg-000041",
+        "terminal": "L",
+        "vclock": {
+          "L": 2
+        },
+        "version": 2
+      },
+      "R": {
+        "end_event": null,
+        "grid": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "shown_from": 5.0,
+        "shown_to": null,
+        "start_event": "chg-000064",
+        "terminal": "R",
+        "vclock": {
+          "R": 2
+        },
+        "version": 2
+      }
+    },
+    "witnesses": {
+      "L": {
+        "confirmed_at": 7.7029,
+        "generation": 1,
+        "observed_at": 6.962,
+        "shown_from": 3.0,
+        "shown_to_open": null
+      },
+      "R": {
+        "confirmed_at": 7.6878,
+        "generation": 1,
+        "observed_at": 6.6688,
+        "shown_from": 5.0,
+        "shown_to_open": null
+      }
+    }
+  }
+}

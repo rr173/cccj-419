@@ -1,0 +1,181 @@
+{
+  "frozen_verified": [
+    {
+      "common_instant": 16.9662,
+      "frozen_hash": "2149166674f488222d06552e9038ed6f84ecf7febd57537e08596f21180b9ac5",
+      "intersection": {
+        "from": 16.9662,
+        "until": 17.3514
+      },
+      "resamples": 3,
+      "snap_id": "S-str-1",
+      "steps_used": 24,
+      "versions": {
+        "T1": 3,
+        "T2": 5,
+        "T3": 4
+      }
+    },
+    {
+      "common_instant": 16.3886,
+      "frozen_hash": "544cb7150bd8a5193c1b70a492c978d91209134ca956799295b8187ab5a8d4ae",
+      "intersection": {
+        "from": 16.3886,
+        "until": 16.9092
+      },
+      "resamples": 0,
+      "snap_id": "S-str-2",
+      "steps_used": 12,
+      "versions": {
+        "T1": 3,
+        "T2": 5,
+        "T3": 4
+      }
+    },
+    {
+      "common_instant": 29.828,
+      "frozen_hash": "403212b5272a5a2cda6d0103679b9f6b6dc414b0070918377e3f07be3555c83d",
+      "intersection": {
+        "from": 29.828,
+        "until": 30.5137
+      },
+      "resamples": 0,
+      "snap_id": "S-str-3",
+      "steps_used": 12,
+      "versions": {
+        "T1": 7,
+        "T2": 8,
+        "T3": 5
+      }
+    },
+    {
+      "common_instant": 38.2939,
+      "frozen_hash": "888931bc20ae9adc1293a9e4f93fcc93685beb980b0ed325bdd776e9ccab25c5",
+      "intersection": {
+        "from": 38.2939,
+        "until": 38.6162
+      },
+      "resamples": 1,
+      "snap_id": "S-str-4",
+      "steps_used": 20,
+      "versions": {
+        "T1": 9,
+        "T2": 9,
+        "T3": 6
+      }
+    },
+    {
+      "common_instant": 42.4797,
+      "frozen_hash": "48eb68ceda4b87251abe15fcdfce6eeebbeb48ea75ca707509712412692c3b33",
+      "intersection": {
+        "from": 42.4797,
+        "until": 42.7049
+      },
+      "resamples": 1,
+      "snap_id": "S-str-5",
+      "steps_used": 14,
+      "versions": {
+        "T1": 10,
+        "T2": 11,
+        "T3": 6
+      }
+    },
+    {
+      "common_instant": 48.5444,
+      "frozen_hash": "3d37168fe97a897645d2f669af5d5248d91c599fe9784b737b1523019ce7bf79",
+      "intersection": {
+        "from": 48.5444,
+        "until": 48.959
+      },
+      "resamples": 0,
+      "snap_id": "S-str-6",
+      "steps_used": 6,
+      "versions": {
+        "T1": 11,
+        "T2": 12,
+        "T3": 8
+      }
+    },
+    {
+      "common_instant": 59.3489,
+      "frozen_hash": "12a4340792329074516ad8f13fefe6be13c4c71370ec6fcff06fe4501cd49680",
+      "intersection": {
+        "from": 59.3489,
+        "until": 59.9093
+      },
+      "resamples": 1,
+      "snap_id": "S-str-7",
+      "steps_used": 14,
+      "versions": {
+        "T1": 12,
+        "T2": 14,
+        "T3": 10
+      }
+    },
+    {
+      "common_instant": 64.562,
+      "frozen_hash": "948cdd3256dd8e3f8548c510d618ccbc95fd53f7d60385a9b93b67333008d9c0",
+      "intersection": {
+        "from": 64.562,
+        "until": 64.8297
+      },
+      "resamples": 0,
+      "snap_id": "S-str-8",
+      "steps_used": 6,
+      "versions": {
+        "T1": 13,
+        "T2": 14,
+        "T3": 12
+      }
+    }
+  ],
+  "hash_chains_ok": true,
+  "messages_paired": 264,
+  "messages_sent": 264,
+  "naive_findings": [],
+  "scenario": "stress",
+  "scorable_diffs": [
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 0,
+      "from": "S-str-1",
+      "to": "S-str-2"
+    },
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 18,
+      "from": "S-str-2",
+      "to": "S-str-3"
+    },
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 18,
+      "from": "S-str-3",
+      "to": "S-str-4"
+    },
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 12,
+      "from": "S-str-4",
+      "to": "S-str-5"
+    },
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 18,
+      "from": "S-str-5",
+      "to": "S-str-6"
+    },
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 18,
+      "from": "S-str-6",
+      "to": "S-str-7"
+    },
+    {
+      "both_frozen_coexistent": true,
+      "cell_differences": 12,
+      "from": "S-str-7",
+      "to": "S-str-8"
+    }
+  ]
+}
