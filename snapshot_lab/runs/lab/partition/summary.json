@@ -1,0 +1,93 @@
+{
+  "end_time": 24.0,
+  "exercises": {
+    "EXP": {
+      "active_order": null,
+      "answer": [
+        4,
+        3,
+        1,
+        2,
+        3,
+        2,
+        5,
+        6,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        7,
+        8,
+        9,
+        1
+      ],
+      "confirmed_ops": 3,
+      "ex_id": "EXP",
+      "header_hash": "77ac2fe2df1f2dac775d691d5b310dad204d4ad5324b5909f4c672da6f6093c7",
+      "known": true,
+      "owner": "T1",
+      "submission": {
+        "answer": [
+          4,
+          3,
+          1,
+          2,
+          3,
+          2,
+          5,
+          6,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          7,
+          8,
+          9,
+          1
+        ],
+        "confirmed_at": 20.526,
+        "op_id": "p-sub",
+        "result": {
+          "correct": 0,
+          "total": 18,
+          "wrong_positions": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ]
+        },
+        "term": {
+          "id": "EXP#t1",
+          "number": 1
+        }
+      },
+      "term": {
+        "id": "EXP#t1",
+        "number": 1
+      }
+    }
+  },
+  "messages_dropped": 17,
+  "messages_sent": 35,
+  "migrations": {},
+  "scenario": "partition"
+}

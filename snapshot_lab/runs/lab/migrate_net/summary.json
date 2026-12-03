@@ -1,0 +1,86 @@
+{
+  "end_time": 38.0,
+  "exercises": {
+    "EXN": {
+      "active_order": null,
+      "answer": [
+        3,
+        2,
+        2,
+        1,
+        3,
+        4,
+        5,
+        6,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        7,
+        8,
+        9,
+        1
+      ],
+      "confirmed_ops": 2,
+      "ex_id": "EXN",
+      "header_hash": "a97ebad90e535be5b0ee1603a29548a6e0428a37b361e7d262761f09eda274ca",
+      "known": true,
+      "owner": "T2",
+      "submission": null,
+      "term": {
+        "id": "EXN#t2",
+        "number": 2
+      }
+    }
+  },
+  "messages_dropped": 9,
+  "messages_sent": 33,
+  "migrations": {
+    "MN": {
+      "ex_id": "EXN",
+      "order_id": "MN",
+      "reason": null,
+      "result": {
+        "answer": [
+          3,
+          2,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          7,
+          8,
+          9,
+          1
+        ],
+        "carried_ops": 1,
+        "ex_id": "EXN",
+        "order_id": "MN",
+        "owner": "T2",
+        "state": "done",
+        "term": {
+          "id": "EXN#t2",
+          "number": 2
+        }
+      },
+      "source": "T1",
+      "state": "done",
+      "target": "T2",
+      "term": {
+        "id": "EXN#t2",
+        "number": 2
+      }
+    }
+  },
+  "scenario": "migrate_net"
+}

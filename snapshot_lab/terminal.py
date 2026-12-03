@@ -22,10 +22,14 @@ from __future__ import annotations
 from typing import Dict, List, Optional
 
 from engine import Actor
+from exercise import apply_swap, grade, replay_answer, same_term, verify_handoff_state
 
 
 class Terminal(Actor):
     RPC_TIMEOUT = 1.2
+    # 断联期间本地操作向后台复制的重试与兜底节拍
+    SYNC_TIMEOUT = 2.0
+    SYNC_TICK = 3.0
 
     def __init__(self, sim, aid: str, grid_size: int):
         super().__init__(sim, aid)
@@ -39,7 +43,15 @@ class Terminal(Actor):
         self.local_snapshots: Dict[str, dict] = {}
         # 进行中的观察点：snap_id -> {version, t0, stale, generation}
         self.observing: Dict[str, dict] = {}
+        # ============================================================
+        # 整理练习状态（本终端本地持久，不共享数据库）
+        # exercises[ex_id] = {
+        #   header, term:{id,number}, answer, ops:{op_id:{op,result,synced}},
+        #   op_order, submission|None, role: owner|former, handing_order|None
+        # }
+        self.exercises: Dict[str, dict] = {}
         self._open_version(start_time=0.0, start_event="INIT")
+        self._sync_timer_on = False
 
     # ============================================================ 版本管理
     def _open_version(self, start_time: float, start_event: str) -> None:
@@ -125,6 +137,23 @@ class Terminal(Actor):
             return self._on_commit(payload)
         if ptype == "STATE_QUERY":
             return {"type": "STATE_REPLY", "proof": self.current_proof()}
+        # --------------------------------------------- 整理练习 / 换机协议
+        if ptype == "EX_OPEN":
+            return self._on_ex_open(payload)
+        if ptype == "OP_RECORD":
+            return self._on_op_record(payload)
+        if ptype == "SUBMIT_RECORD":
+            return self._on_submit_record(payload)
+        if ptype == "EX_STATUS":
+            return self._on_ex_status(payload)
+        if ptype == "MIGRATE_BEGIN":
+            return self._on_migrate_begin(payload)
+        if ptype == "MIGRATE_INSTALL":
+            return self._on_migrate_install(payload)
+        if ptype == "MIGRATE_FINALIZE":
+            return self._on_migrate_finalize(payload)
+        if ptype == "MIGRATE_ABORT":
+            return self._on_migrate_abort(payload)
         raise ValueError(f"{self.aid} 未知消息类型 {ptype}")
 
     # ------------------------------------------------- 观察点登记（原子）
@@ -223,7 +252,409 @@ class Terminal(Actor):
         self.observing.pop(snap_id, None)
         return {"type": "COMMIT_ACK", "terminal": self.aid, "snap_id": snap_id}
 
-    # -------------------------------------------------------------- 重启
+    # ==================================================== 整理练习：本地办理
+    #
+    # 设计要点：
+    # - 本机负责（role=owner）的练习，交换/交卷在本地**立即确认**，先写持久
+    #   哈希链日志，再异步幂等复制给后台；与后台断联期间照常可交换、可交卷。
+    # - 每个操作带操作编号 op_id：同编号重放返回原结果，同编号改内容拒绝。
+    # - 已交出的练习 role=former：重启或迟到消息都不能让它重新接受新操作。
+    # - term（换机代次）是负责权栅栏：旧代次消息一律拒绝，旧换机单在练习
+    #   换回后也不会再次生效。
+    def _new_exercise(self, header: dict, term: dict) -> dict:
+        st = {
+            "header": header,
+            "term": dict(term),
+            "answer": list(header["initial_answer"]),
+            "ops": {},          # op_id -> {op, result, synced}
+            "op_order": [],     # 确认顺序
+            "submission": None,
+            "role": "owner",
+            "handing_order": None,
+        }
+        self.exercises[header["ex_id"]] = st
+        return st
+
+    def local_swap(self, ex_id: str, op_id: str, i: int, j: int) -> dict:
+        """学员在终端上交换两个答题格（本地确认，断联亦可办）。"""
+        st = self.exercises.get(ex_id)
+        if st is None:
+            return {"accepted": False, "reason": "unknown_exercise"}
+        if st["role"] != "owner":
+            # 已交出的终端不得因重启或迟到消息重新接受新操作
+            return {"accepted": False, "reason": "not_owner",
+                    "term": st["term"]}
+        if st["handing_order"] is not None:
+            # 已进入换机交接：新操作须等交接办结或撤销后在负责终端办理
+            return {"accepted": False, "reason": "handing_off",
+                    "order_id": st["handing_order"]}
+        if st["submission"] is not None:
+            return {"accepted": False, "reason": "already_submitted"}
+        n = st["header"]["cell_count"]
+        if not (0 <= i < n and 0 <= j < n):
+            return {"accepted": False, "reason": "cell_out_of_range"}
+        return self._confirm_swap(st, op_id, i, j)
+
+    def _confirm_swap(self, st: dict, op_id: str, i: int, j: int) -> dict:
+        # 同编号：幂等返回原结果；改内容拒绝
+        if op_id in st["ops"]:
+            old = st["ops"][op_id]["op"]
+            if old["kind"] == "swap" and old["i"] == i and old["j"] == j:
+                return {"accepted": True, "idempotent": True,
+                        "op_id": op_id, "result": st["ops"][op_id]["result"]}
+            return {"accepted": False, "reason": "op_id_content_conflict",
+                    "existing": old}
+        new_answer = apply_swap(st["answer"], i, j)
+        op = {"kind": "swap", "op_id": op_id, "i": i, "j": j}
+        result = {"answer": list(new_answer)}
+        st["answer"] = new_answer
+        st["ops"][op_id] = {"op": op, "result": result, "synced": False}
+        st["op_order"].append(op_id)
+        self.log("exercise_swap_confirmed", {
+            "ex_id": st["header"]["ex_id"], "op_id": op_id,
+            "term": st["term"], "i": i, "j": j,
+            "answer": list(new_answer),
+        })
+        self._arm_sync()
+        return {"accepted": True, "idempotent": False,
+                "op_id": op_id, "result": result}
+
+    def local_submit(self, ex_id: str, op_id: str) -> dict:
+        """学员交卷：按开题截图判正确格数与错格位置，结果一经确认便固定。"""
+        st = self.exercises.get(ex_id)
+        if st is None:
+            return {"accepted": False, "reason": "unknown_exercise"}
+        if st["role"] != "owner":
+            return {"accepted": False, "reason": "not_owner",
+                    "term": st["term"]}
+        if st["handing_order"] is not None:
+            return {"accepted": False, "reason": "handing_off",
+                    "order_id": st["handing_order"]}
+        if op_id in st["ops"]:
+            old = st["ops"][op_id]["op"]
+            if old["kind"] == "submit":
+                return {"accepted": True, "idempotent": True,
+                        "op_id": op_id, "result": st["ops"][op_id]["result"]}
+            return {"accepted": False, "reason": "op_id_content_conflict",
+                    "existing": old}
+        if st["submission"] is not None:
+            # 交卷只能成功一次：新编号的再次交卷拒绝，原结果固定不变
+            return {"accepted": False, "reason": "already_submitted",
+                    "fixed_op_id": st["submission"]["op_id"]}
+        result = grade(st["answer"], st["header"]["originals"])
+        op = {"kind": "submit", "op_id": op_id}
+        record = {"op_id": op_id, "answer": list(st["answer"]),
+                  "result": result, "confirmed_at": round(self.sim.now, 4),
+                  "term": st["term"]}
+        st["submission"] = record
+        st["ops"][op_id] = {"op": op, "result": result, "synced": False}
+        st["op_order"].append(op_id)
+        self.log("exercise_submitted", {
+            "ex_id": st["header"]["ex_id"], "op_id": op_id,
+            "term": st["term"], "submission": record,
+        })
+        self._arm_sync()
+        return {"accepted": True, "idempotent": False,
+                "op_id": op_id, "result": result, "submission": record}
+
+    def local_status(self, ex_id: str) -> dict:
+        st = self.exercises.get(ex_id)
+        if st is None:
+            return {"ex_id": ex_id, "known": False}
+        return {
+            "ex_id": ex_id, "known": True, "role": st["role"],
+            "term": st["term"], "answer": list(st["answer"]),
+            "confirmed_op_count": len(st["op_order"]),
+            "unsynced_count": sum(1 for r in st["ops"].values()
+                                  if not r["synced"]),
+            "submission": (None if st["submission"] is None
+                           else dict(st["submission"])),
+            "handing_order": st["handing_order"],
+        }
+
+    # ----------------------------------------------- 本地确认 → 后台幂等复制
+    def _arm_sync(self) -> None:
+        if self._sync_timer_on:
+            return
+        self._sync_timer_on = True
+        self.set_timer("ex-sync", self.SYNC_TICK, self._sync_flush)
+
+    def _sync_flush(self) -> None:
+        self._sync_timer_on = False
+        if not self.alive:
+            return
+        any_pending = False
+        for ex_id, st in self.exercises.items():
+            if st["role"] != "owner":
+                continue
+            for op_id in st["op_order"]:
+                rec = st["ops"][op_id]
+                if rec["synced"]:
+                    continue
+                any_pending = True
+                self._send_op_record(st, rec)
+        if any_pending:
+            # 兜底节拍：RPC 自身也有超时重传，双保险保证断联恢复后送达
+            self._arm_sync()
+
+    def _send_op_record(self, st: dict, rec: dict) -> None:
+        op = rec["op"]
+        if op["kind"] == "swap":
+            payload = {
+                "type": "OP_RECORD", "ex_id": st["header"]["ex_id"],
+                "term": st["term"], "op_id": op["op_id"],
+                "i": op["i"], "j": op["j"],
+            }
+        else:
+            payload = {
+                "type": "SUBMIT_RECORD", "ex_id": st["header"]["ex_id"],
+                "term": st["term"], "op_id": op["op_id"],
+                "answer": list(st["answer"]),
+                "result": rec["result"],
+            }
+
+        def _reply(reply, s=st, oid=op["op_id"]):
+            cur = s["ops"].get(oid)
+            if cur is None:
+                return
+            if reply.get("accepted"):
+                cur["synced"] = True
+                self.log("exercise_op_synced", {
+                    "ex_id": s["header"]["ex_id"], "op_id": oid})
+            else:
+                # 后台拒绝（如已换机、已交卷）：记录分歧，由换机协议统一裁决
+                self.log("exercise_op_sync_rejected", {
+                    "ex_id": s["header"]["ex_id"], "op_id": oid,
+                    "reason": reply.get("reason")})
+
+        self.rpc_send("coordinator", payload, timeout=self.SYNC_TIMEOUT,
+                      on_reply=_reply, max_retries=10_000)
+
+    # ------------------------------------------------------- 后台消息处理
+    def _on_ex_open(self, payload: dict) -> dict:
+        ex_id = payload["ex_id"]
+        header = payload["header"]
+        term = payload["term"]
+        existing = self.exercises.get(ex_id)
+        if existing is not None:
+            # 重传幂等：同题面同代次直接确认
+            if (existing["header"]["header_hash"] == header["header_hash"]
+                    and existing["term"] == term):
+                return {"type": "EX_OPEN_ACK", "ex_id": ex_id,
+                        "terminal": self.aid, "term": term}
+            return {"type": "EX_OPEN_ACK", "ex_id": ex_id,
+                    "terminal": self.aid, "term": term,
+                    "accepted": False, "reason": "ex_id_redefined"}
+        if header["ex_id"] != ex_id:
+            return {"type": "EX_OPEN_ACK", "ex_id": ex_id,
+                    "terminal": self.aid, "accepted": False,
+                    "reason": "ex_id_mismatch"}
+        st = self._new_exercise(header, term)
+        self.log("exercise_opened", {
+            "ex_id": ex_id, "term": term,
+            "header": header,
+            "cell_count": header["cell_count"],
+        })
+        return {"type": "EX_OPEN_ACK", "ex_id": ex_id,
+                "terminal": self.aid, "term": term, "accepted": True}
+
+    def _on_op_record(self, payload: dict) -> dict:
+        # 终端通常是操作的产生方；这里处理后台/换机相关的幂等核对。
+        ex_id = payload["ex_id"]
+        st = self.exercises.get(ex_id)
+        if st is None:
+            return {"accepted": False, "reason": "unknown_exercise"}
+        op_id = payload["op_id"]
+        if not same_term(payload["term"], st["term"]):
+            return {"accepted": False, "reason": "stale_term",
+                    "current_term": st["term"]}
+        if op_id in st["ops"]:
+            old = st["ops"][op_id]["op"]
+            if old["kind"] == "swap" and old["i"] == payload["i"] \
+                    and old["j"] == payload["j"]:
+                return {"accepted": True, "idempotent": True}
+            return {"accepted": False, "reason": "op_id_content_conflict"}
+        if st["role"] != "owner" or st["submission"] is not None:
+            return {"accepted": False, "reason": "not_accepting"}
+        res = self._confirm_swap(st, op_id, payload["i"], payload["j"])
+        return {"accepted": res["accepted"], "idempotent": res.get(
+            "idempotent", False), "reason": res.get("reason")}
+
+    def _on_submit_record(self, payload: dict) -> dict:
+        ex_id = payload["ex_id"]
+        st = self.exercises.get(ex_id)
+        if st is None:
+            return {"accepted": False, "reason": "unknown_exercise"}
+        if not same_term(payload["term"], st["term"]):
+            return {"accepted": False, "reason": "stale_term",
+                    "current_term": st["term"]}
+        op_id = payload["op_id"]
+        if op_id in st["ops"]:
+            old = st["ops"][op_id]["op"]
+            if old["kind"] == "submit":
+                return {"accepted": True, "idempotent": True,
+                        "submission": st["submission"]}
+            return {"accepted": False, "reason": "op_id_content_conflict"}
+        if st["role"] != "owner":
+            return {"accepted": False, "reason": "not_owner"}
+        res = self.local_submit(ex_id, op_id)
+        return {"accepted": res["accepted"], "idempotent": res.get(
+            "idempotent", False), "submission": st["submission"]}
+
+    def _on_ex_status(self, payload: dict) -> dict:
+        st = self.exercises.get(payload["ex_id"])
+        if st is None:
+            return {"type": "EX_STATUS_REPLY",
+                    "ex_id": payload["ex_id"], "known": False,
+                    "terminal": self.aid}
+        return {"type": "EX_STATUS_REPLY", "ex_id": payload["ex_id"],
+                "terminal": self.aid, "known": True, "role": st["role"],
+                "term": st["term"], "answer": list(st["answer"]),
+                "ops": self._compact_ops(st),
+                "submission": (None if st["submission"] is None
+                               else dict(st["submission"]))}
+
+    def _compact_ops(self, st: dict) -> list:
+        return [st["ops"][oid]["op"] | {"result": st["ops"][oid]["result"]}
+                for oid in st["op_order"]]
+
+    # ====================================================== 换机两阶段协议
+    def _on_migrate_begin(self, payload: dict) -> dict:
+        """阶段一：后台向当前负责终端索要冻结的完整状态。"""
+        ex_id = payload["ex_id"]
+        order_id = payload["order_id"]
+        st = self.exercises.get(ex_id)
+        if st is None:
+            return {"type": "MIGRATE_BEGIN_ACK", "order_id": order_id,
+                    "ex_id": ex_id, "terminal": self.aid,
+                    "decision": "reject", "reason": "unknown_exercise"}
+        if not same_term(payload["term"], st["term"]):
+            # 旧换机单（练习已换回/再换机）不得再次生效
+            return {"type": "MIGRATE_BEGIN_ACK", "order_id": order_id,
+                    "ex_id": ex_id, "terminal": self.aid,
+                    "decision": "reject", "reason": "stale_term",
+                    "current_term": st["term"]}
+        if st["role"] != "owner":
+            return {"type": "MIGRATE_BEGIN_ACK", "order_id": order_id,
+                    "ex_id": ex_id, "terminal": self.aid,
+                    "decision": "reject", "reason": "not_owner"}
+        # 原子地进入交接中：此后本机不再接受该练习的新操作
+        st["handing_order"] = order_id
+        handoff = {
+            "ex_id": ex_id,
+            "header_hash": st["header"]["header_hash"],
+            "term": st["term"],
+            "answer": list(st["answer"]),
+            "ops": self._compact_ops(st),
+            "submission": (None if st["submission"] is None
+                           else dict(st["submission"])),
+        }
+        self.log("migrate_handoff_built", {
+            "ex_id": ex_id, "order_id": order_id, "term": st["term"],
+            "ops": len(st["op_order"]),
+            "submitted": st["submission"] is not None,
+        })
+        return {"type": "MIGRATE_BEGIN_ACK", "order_id": order_id,
+                "ex_id": ex_id, "terminal": self.aid,
+                "decision": "handoff", "handoff": handoff,
+                "header": st["header"]}
+
+    def _on_migrate_install(self, payload: dict) -> dict:
+        """阶段二：目标终端安装完整状态，成为新代次的负责终端。"""
+        ex_id = payload["ex_id"]
+        order_id = payload["order_id"]
+        new_term = payload["new_term"]
+        handoff = payload["handoff"]
+        header = payload["header"]
+        existing = self.exercises.get(ex_id)
+        if existing is not None:
+            # 幂等：同一换机单、同一新代次重传 → 返回同一结果
+            if existing["term"] == new_term and \
+                    existing.get("install_order") == order_id:
+                return {"type": "MIGRATE_INSTALL_ACK", "order_id": order_id,
+                        "ex_id": ex_id, "terminal": self.aid,
+                        "decision": "installed", "term": new_term}
+            # 代次栅栏：只接受比本地更新的代次（旧单不得生效）
+            if not self._term_newer(new_term, existing["term"]):
+                return {"type": "MIGRATE_INSTALL_ACK", "order_id": order_id,
+                        "ex_id": ex_id, "terminal": self.aid,
+                        "decision": "reject", "reason": "stale_term",
+                        "current_term": existing["term"]}
+        bad = verify_handoff_state(header, handoff)
+        if bad is not None:
+            self.log("migrate_install_rejected", {
+                "ex_id": ex_id, "order_id": order_id, "reason": bad})
+            return {"type": "MIGRATE_INSTALL_ACK", "order_id": order_id,
+                    "ex_id": ex_id, "terminal": self.aid,
+                    "decision": "reject", "reason": bad}
+        st = self._new_exercise(header, new_term)
+        st["answer"] = list(handoff["answer"])
+        st["op_order"] = [o["op_id"] for o in handoff["ops"]]
+        st["ops"] = {
+            o["op_id"]: {"op": {k: v for k, v in o.items()
+                                if k not in ("result",)},
+                         "result": o["result"], "synced": True}
+            for o in handoff["ops"]
+        }
+        st["submission"] = (None if handoff["submission"] is None
+                            else dict(handoff["submission"]))
+        st["install_order"] = order_id
+        # 独立重放核验通过才安装：换机前已确认的交换全部带到目标端
+        assert replay_answer(header, [
+            {k: v for k, v in o.items() if k != "result"}
+            for o in handoff["ops"]]) == st["answer"]
+        self.log("migrate_installed", {
+            "ex_id": ex_id, "order_id": order_id, "term": new_term,
+            "header": header,
+            "ops": self._compact_ops(st),
+            "submitted": st["submission"] is not None,
+            "answer": list(st["answer"]),
+        })
+        return {"type": "MIGRATE_INSTALL_ACK", "order_id": order_id,
+                "ex_id": ex_id, "terminal": self.aid,
+                "decision": "installed", "term": new_term}
+
+    def _on_migrate_finalize(self, payload: dict) -> dict:
+        """阶段三：源终端确认放弃负责权（保留只读副本，永不重新接单）。"""
+        ex_id = payload["ex_id"]
+        order_id = payload["order_id"]
+        st = self.exercises.get(ex_id)
+        if st is None:
+            return {"type": "MIGRATE_FINALIZE_ACK", "order_id": order_id,
+                    "ex_id": ex_id, "terminal": self.aid,
+                    "decision": "finalized"}
+        if not same_term(payload["term"], st["term"]):
+            # 旧单迟到：练习已在更新代次上，旧 finalize 不得改变现状
+            return {"type": "MIGRATE_FINALIZE_ACK", "order_id": order_id,
+                    "ex_id": ex_id, "terminal": self.aid,
+                    "decision": "stale_term_ignored",
+                    "current_term": st["term"]}
+        if st["role"] == "owner":
+            st["role"] = "former"
+            st["handing_order"] = None
+            self.log("migrate_relinquished", {
+                "ex_id": ex_id, "order_id": order_id, "term": st["term"]})
+        return {"type": "MIGRATE_FINALIZE_ACK", "order_id": order_id,
+                "ex_id": ex_id, "terminal": self.aid,
+                "decision": "finalized"}
+
+    def _on_migrate_abort(self, payload: dict) -> dict:
+        """交接失败/拒绝：解除源终端的交接中状态，恢复可办理。"""
+        ex_id = payload["ex_id"]
+        order_id = payload["order_id"]
+        st = self.exercises.get(ex_id)
+        if st is not None and st.get("handing_order") == order_id:
+            st["handing_order"] = None
+            self.log("migrate_aborted_locally", {
+                "ex_id": ex_id, "order_id": order_id})
+        return {"type": "MIGRATE_ABORT_ACK", "order_id": order_id,
+                "ex_id": ex_id, "terminal": self.aid}
+
+    @staticmethod
+    def _term_newer(a: dict, b: dict) -> bool:
+        return a["number"] > b["number"]
+
+    # ================================================================ 重启
     def reboot(self) -> None:
         """模拟终端重启：进程死亡再拉起，磁盘日志保留，内存态由日志重建。"""
         self.log("terminal_reboot_start", {"alive_before": self.alive})
@@ -250,8 +681,89 @@ class Terminal(Actor):
                 self.history[d["old_version"]]["end"] = entry["time"]
                 self.grid = list(d["new_grid"])
                 self._open_version(entry["time"], d["change_id"])
+        # 从同一条哈希链日志重建整理练习的全部持久状态
+        self.exercises = {}
+        self._sync_timer_on = False
+        self._recover_exercises()
         self.alive = True
         self.log("terminal_reboot_done", {
             "restored_version": self.version,
             "history_versions": sorted(self.history.keys()),
+            "restored_exercises": sorted(self.exercises),
         })
+        # 重启后若本机仍负责且有未复制操作，重新向后台同步
+        if any(st["role"] == "owner" and
+               any(not r["synced"] for r in st["ops"].values())
+               for st in self.exercises.values()):
+            self._arm_sync()
+
+    def _recover_exercises(self) -> None:
+        """逐条重放练习事件，重建题面、答题格、操作结果、交卷与负责权。"""
+        for entry in self.journal:
+            etype = entry["type"]
+            d = entry["detail"]
+            if etype == "exercise_opened":
+                st = self._new_exercise(d["header"], d["term"])
+            elif etype == "exercise_swap_confirmed":
+                st = self.exercises[d["ex_id"]]
+                op = {"kind": "swap", "op_id": d["op_id"],
+                      "i": d["i"], "j": d["j"]}
+                result = {"answer": list(d["answer"])}
+                st["answer"] = list(d["answer"])
+                st["ops"][d["op_id"]] = {
+                    "op": op, "result": result,
+                    "synced": self._was_synced(d["op_id"])}
+                st["op_order"].append(d["op_id"])
+            elif etype == "exercise_submitted":
+                st = self.exercises[d["ex_id"]]
+                sub = dict(d["submission"])
+                op = {"kind": "submit", "op_id": d["op_id"]}
+                st["submission"] = sub
+                st["answer"] = list(sub["answer"])
+                st["ops"][d["op_id"]] = {
+                    "op": op, "result": dict(sub["result"]),
+                    "synced": self._was_synced(d["op_id"])}
+                st["op_order"].append(d["op_id"])
+            elif etype == "exercise_op_synced":
+                st = self.exercises.get(d["ex_id"])
+                if st is not None and d["op_id"] in st["ops"]:
+                    st["ops"][d["op_id"]]["synced"] = True
+            elif etype == "migrate_installed":
+                st = self.exercises.get(d["ex_id"])
+                if st is None:
+                    # 目标终端此前没有该练习：以安装事件中的完整题面建状态
+                    st = self._new_exercise(d["header"], d["term"])
+                # 安装即权威快照：完整重建答题格、操作结果与交卷
+                st["header"] = d["header"]
+                st["term"] = dict(d["term"])
+                st["role"] = "owner"
+                st["handing_order"] = None
+                st["install_order"] = d["order_id"]
+                st["answer"] = list(d["answer"])
+                st["op_order"] = [o["op_id"] for o in d["ops"]]
+                st["ops"] = {
+                    o["op_id"]: {
+                        "op": {k: v for k, v in o.items() if k != "result"},
+                        "result": o["result"], "synced": True}
+                    for o in d["ops"]}
+                st["submission"] = (None if d.get("submitted") is False
+                                    else st.get("submission"))
+            elif etype == "migrate_relinquished":
+                st = self.exercises[d["ex_id"]]
+                st["role"] = "former"
+                st["handing_order"] = None
+            elif etype == "migrate_handoff_built":
+                st = self.exercises[d["ex_id"]]
+                st["handing_order"] = d["order_id"]
+            elif etype == "migrate_aborted_locally":
+                st = self.exercises.get(d["ex_id"])
+                if st is not None:
+                    st["handing_order"] = None
+
+    def _was_synced(self, op_id: str) -> bool:
+        """某操作在宕机前是否已同步：看日志里是否存在对应的已同步事件。"""
+        for e in self.journal:
+            if e["type"] == "exercise_op_synced" \
+                    and e["detail"]["op_id"] == op_id:
+                return True
+        return False

@@ -335,6 +335,9 @@ def main(argv):
     else:
         dirs = sorted(d for d in glob.glob(os.path.join(root, "*"))
                       if os.path.isdir(d))
+    # 跳过只含子场景、自身没有日志的父目录（如 runs/lab/）
+    dirs = [d for d in dirs
+            if glob.glob(os.path.join(d, "journal_*.jsonl"))]
     if not dirs:
         print("没有可校验的场景目录", root)
         return 2

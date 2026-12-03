@@ -1,0 +1,119 @@
+{
+  "end_time": 16.0,
+  "exercises": {
+    "EXA": {
+      "active_order": null,
+      "answer": [
+        3,
+        2,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        7,
+        8,
+        9,
+        1
+      ],
+      "confirmed_ops": 1,
+      "ex_id": "EXA",
+      "header_hash": "12f204fd7cdfb49e85694f44ae9b60850f7b81dcd24b55e41d82d7134f3b0118",
+      "known": true,
+      "owner": "T3",
+      "submission": null,
+      "term": {
+        "id": "EXA#t2",
+        "number": 2
+      }
+    },
+    "EXC": {
+      "active_order": null,
+      "answer": [
+        2,
+        1,
+        3,
+        3,
+        2,
+        4,
+        5,
+        6,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        7,
+        8,
+        9,
+        1
+      ],
+      "confirmed_ops": 2,
+      "ex_id": "EXC",
+      "header_hash": "eb62ae5dca9d5d6912e6eb462c5d43c4a0c0d70a1310a54d8dd599716016ae95",
+      "known": true,
+      "owner": "T2",
+      "submission": null,
+      "term": {
+        "id": "EXC#t1",
+        "number": 1
+      }
+    }
+  },
+  "messages_dropped": 0,
+  "messages_sent": 16,
+  "migrations": {
+    "MA": {
+      "ex_id": "EXA",
+      "order_id": "MA",
+      "reason": null,
+      "result": {
+        "answer": [
+          3,
+          2,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          7,
+          8,
+          9,
+          1
+        ],
+        "carried_ops": 1,
+        "ex_id": "EXA",
+        "order_id": "MA",
+        "owner": "T3",
+        "state": "done",
+        "term": {
+          "id": "EXA#t2",
+          "number": 2
+        }
+      },
+      "source": "T1",
+      "state": "done",
+      "target": "T3",
+      "term": {
+        "id": "EXA#t2",
+        "number": 2
+      }
+    }
+  },
+  "scenario": "isolation"
+}

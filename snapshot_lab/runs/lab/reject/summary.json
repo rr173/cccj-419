@@ -1,0 +1,222 @@
+{
+  "end_time": 61.0,
+  "exercises": {
+    "EXJ": {
+      "active_order": null,
+      "answer": [
+        3,
+        2,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        7,
+        8,
+        9,
+        1
+      ],
+      "confirmed_ops": 2,
+      "ex_id": "EXJ",
+      "header_hash": "9d9abf5031cce3f2d57baac16564d21bfcc56291a28ecd4b464755ad6a537de5",
+      "known": true,
+      "owner": "T1",
+      "submission": {
+        "answer": [
+          3,
+          2,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          7,
+          8,
+          9,
+          1
+        ],
+        "confirmed_at": 6.5741,
+        "op_id": "j-sub",
+        "result": {
+          "correct": 1,
+          "total": 18,
+          "wrong_positions": [
+            0,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ]
+        },
+        "term": {
+          "id": "EXJ#t1",
+          "number": 1
+        }
+      },
+      "term": {
+        "id": "EXJ#t1",
+        "number": 1
+      }
+    },
+    "EXK": {
+      "active_order": null,
+      "answer": [
+        2,
+        3,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        7,
+        8,
+        9,
+        1
+      ],
+      "confirmed_ops": 0,
+      "ex_id": "EXK",
+      "header_hash": "05856f400a18225f05da11888263295677ffd6412172994c2f0c3f79c9d5a01c",
+      "known": true,
+      "owner": "T1",
+      "submission": null,
+      "term": {
+        "id": "EXK#t3",
+        "number": 3
+      }
+    }
+  },
+  "messages_dropped": 0,
+  "messages_sent": 52,
+  "migrations": {
+    "MJ1": {
+      "ex_id": "EXJ",
+      "order_id": "MJ1",
+      "reason": "already_submitted",
+      "result": null,
+      "source": "T1",
+      "state": "rejected",
+      "target": "T2",
+      "term": null
+    },
+    "MK1": {
+      "ex_id": "EXK",
+      "order_id": "MK1",
+      "reason": null,
+      "result": {
+        "answer": [
+          2,
+          3,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          7,
+          8,
+          9,
+          1
+        ],
+        "carried_ops": 0,
+        "ex_id": "EXK",
+        "order_id": "MK1",
+        "owner": "T2",
+        "state": "done",
+        "term": {
+          "id": "EXK#t2",
+          "number": 2
+        }
+      },
+      "source": "T1",
+      "state": "done",
+      "target": "T2",
+      "term": {
+        "id": "EXK#t2",
+        "number": 2
+      }
+    },
+    "MK3": {
+      "ex_id": "EXK",
+      "order_id": "MK3",
+      "reason": null,
+      "result": {
+        "answer": [
+          2,
+          3,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          7,
+          8,
+          9,
+          1
+        ],
+        "carried_ops": 0,
+        "ex_id": "EXK",
+        "order_id": "MK3",
+        "owner": "T1",
+        "state": "done",
+        "term": {
+          "id": "EXK#t3",
+          "number": 3
+        }
+      },
+      "source": "T2",
+      "state": "done",
+      "target": "T1",
+      "term": {
+        "id": "EXK#t3",
+        "number": 3
+      }
+    }
+  },
+  "scenario": "reject"
+}
