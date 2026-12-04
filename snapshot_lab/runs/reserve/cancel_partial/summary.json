@@ -1,0 +1,237 @@
+{
+  "end_time": 60.0,
+  "messages_dropped": 61,
+  "messages_sent": 151,
+  "reserve": {
+    "applications": {
+      "APP-P": {
+        "fingerprint": "efadb202dbd5b1c838762e62691f45b86dcb39f128e226db39da0a85a3cb65ac",
+        "items": {
+          "glove": 8,
+          "meter": 2
+        },
+        "registered_at": 3.0
+      },
+      "APP-P2": {
+        "fingerprint": "b3ae45ed6b49b4e6729f5bcee9709f380f87b6c0b6e866651340beea56c53260",
+        "items": {
+          "glove": 3,
+          "manual": 2
+        },
+        "registered_at": 20.0
+      }
+    },
+    "cancels": {
+      "XP": {
+        "ack_windows": [
+          "T1",
+          "T2",
+          "T3"
+        ],
+        "cancel_id": "XP",
+        "reason": null,
+        "res_id": "RP",
+        "state": "done"
+      }
+    },
+    "new_reservation": {
+      "allocation": {
+        "T1": {
+          "glove": 3,
+          "manual": 2
+        }
+      },
+      "res_id": "RP2",
+      "state": "waiting"
+    },
+    "reservations": {
+      "RP": {
+        "allocation": {
+          "T1": {
+            "glove": 5
+          },
+          "T2": {
+            "glove": 3
+          },
+          "T3": {
+            "meter": 2
+          }
+        },
+        "app_id": "APP-P",
+        "claims": [
+          {
+            "item": "glove",
+            "op_id": "pc1",
+            "qty": 1,
+            "window": "T1"
+          }
+        ],
+        "confirmed_windows": [
+          "T1",
+          "T3",
+          "T2"
+        ],
+        "issued": {
+          "T1": {
+            "glove": 1
+          },
+          "T2": {},
+          "T3": {}
+        },
+        "items": {
+          "glove": 8,
+          "meter": 2
+        },
+        "pending_windows": [],
+        "reason": null,
+        "released": {
+          "T1": {
+            "glove": 4
+          },
+          "T2": {
+            "glove": 3
+          },
+          "T3": {
+            "meter": 2
+          }
+        },
+        "res_id": "RP",
+        "state": "cancelled"
+      },
+      "RP2": {
+        "allocation": {
+          "T1": {
+            "glove": 3,
+            "manual": 2
+          }
+        },
+        "app_id": "APP-P2",
+        "claims": [],
+        "confirmed_windows": [
+          "T1"
+        ],
+        "issued": {
+          "T1": {}
+        },
+        "items": {
+          "glove": 3,
+          "manual": 2
+        },
+        "pending_windows": [],
+        "reason": null,
+        "released": {
+          "T1": {}
+        },
+        "res_id": "RP2",
+        "state": "confirmed"
+      }
+    },
+    "window_stock": {
+      "T1": {
+        "acked": true,
+        "available": {
+          "glove": 1,
+          "manual": 1,
+          "probe": 2
+        },
+        "initial": {
+          "glove": 5,
+          "manual": 3,
+          "probe": 2
+        },
+        "known": true,
+        "window": "T1"
+      },
+      "T2": {
+        "acked": true,
+        "available": {
+          "glove": 4,
+          "manual": 6,
+          "probe": 3
+        },
+        "initial": {
+          "glove": 4,
+          "manual": 6,
+          "probe": 3
+        },
+        "known": true,
+        "window": "T2"
+      },
+      "T3": {
+        "acked": true,
+        "available": {
+          "glove": 2,
+          "manual": 2,
+          "meter": 4,
+          "probe": 5
+        },
+        "initial": {
+          "glove": 2,
+          "manual": 2,
+          "meter": 4,
+          "probe": 5
+        },
+        "known": true,
+        "window": "T3"
+      }
+    },
+    "window_views": {
+      "T1": {
+        "available": {
+          "glove": 2,
+          "manual": 1,
+          "probe": 2
+        },
+        "held": {
+          "glove": 3,
+          "manual": 2
+        },
+        "initial": {
+          "glove": 5,
+          "manual": 3,
+          "probe": 2
+        },
+        "issued": {
+          "glove": 1
+        },
+        "registered": true,
+        "terminal": "T1"
+      },
+      "T2": {
+        "available": {
+          "glove": 4,
+          "manual": 6,
+          "probe": 3
+        },
+        "held": {},
+        "initial": {
+          "glove": 4,
+          "manual": 6,
+          "probe": 3
+        },
+        "issued": {},
+        "registered": true,
+        "terminal": "T2"
+      },
+      "T3": {
+        "available": {
+          "glove": 2,
+          "manual": 2,
+          "meter": 4,
+          "probe": 5
+        },
+        "held": {},
+        "initial": {
+          "glove": 2,
+          "manual": 2,
+          "meter": 4,
+          "probe": 5
+        },
+        "issued": {},
+        "registered": true,
+        "terminal": "T3"
+      }
+    }
+  },
+  "scenario": "cancel_partial"
+}

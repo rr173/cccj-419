@@ -1,0 +1,14 @@
+{
+  "confirmed_reservations": [
+    "RRB"
+  ],
+  "hash_chains_ok": true,
+  "rejected_reservations": [],
+  "scenario": "reboot",
+  "violations": [],
+  "windows": [
+    "T1",
+    "T2",
+    "T3"
+  ]
+}

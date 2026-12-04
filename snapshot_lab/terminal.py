@@ -24,6 +24,7 @@ from typing import Dict, List, Optional
 from engine import Actor
 from exercise import apply_swap, grade, replay_answer, same_term, verify_handoff_state
 from relayout import EMPTY, is_card, joint_legal
+import reserve as resv
 
 
 class Terminal(Actor):
@@ -60,6 +61,19 @@ class Terminal(Actor):
         #   last_applied_layout
         # }
         self.relayout_orders: Dict[str, dict] = {}
+        # ============================================================
+        # 教具窗口状态（本窗口本地持久，不共享数据库）
+        # stock_reg = {item: qty}：教员登记的起始库存（登记后不可改内容）
+        self.stock_reg: Optional[dict] = None
+        # reservations[res_id] = {
+        #   app_id, items:{item:qty}（本窗口预留）, status: confirmed|revoked,
+        #   issued:{item:qty}, claims:{op_id: record}, claim_order:[op_id],
+        #   revoke_confirmed: bool, fingerprint
+        # }
+        self.reservations: Dict[str, dict] = {}
+        # 窗口内全局领取操作号 -> (res_id, 内容指纹)，同号改内容拒绝
+        self.claim_index: Dict[str, dict] = {}
+        self._resv_sync_on = False
         self._open_version(start_time=0.0, start_event="INIT")
         self._sync_timer_on = False
 
@@ -301,6 +315,17 @@ class Terminal(Actor):
             return self._on_migrate_finalize(payload)
         if ptype == "MIGRATE_ABORT":
             return self._on_migrate_abort(payload)
+        # --------------------------------------------- 教具预约/分窗领取协议
+        if ptype == "WIN_STOCK_REG":
+            return self._on_win_stock_reg(payload)
+        if ptype == "RESV_CONFIRM":
+            return self._on_resv_confirm(payload)
+        if ptype == "RESV_REVOKE":
+            return self._on_resv_revoke(payload)
+        if ptype == "CLAIM_RECORD":
+            return self._on_claim_record(payload)
+        if ptype == "RESV_WINDOW_QUERY":
+            return self._on_resv_window_query(payload)
         raise ValueError(f"{self.aid} 未知消息类型 {ptype}")
 
     # ------------------------------------------------- 观察点登记（原子）
@@ -801,6 +826,320 @@ class Terminal(Actor):
     def _term_newer(a: dict, b: dict) -> bool:
         return a["number"] > b["number"]
 
+    # =============================================== 教具窗口：起始库存登记
+    #
+    # 教员登记各终端窗口的起始库存。登记是窗口库存的权威来源，登记后内容
+    # 固定：同内容重送幂等，改内容拒绝。库存的"预留/收回"都只由窗口本机
+    # 先确认的预约/取消操作驱动，窗口不共享后台数据库。
+    def _on_win_stock_reg(self, payload: dict) -> dict:
+        reg = dict(payload["stock"])
+        try:
+            norm = resv.items_dict(reg)
+        except ValueError as exc:
+            return {"type": "WIN_STOCK_REG_ACK", "terminal": self.aid,
+                    "accepted": False, "reason": "bad_stock",
+                    "detail": str(exc)}
+        fp = resv.items_fingerprint(norm)
+        if self.stock_reg is not None:
+            if self.stock_reg["fingerprint"] == fp:
+                return {"type": "WIN_STOCK_REG_ACK", "terminal": self.aid,
+                        "accepted": True, "idempotent": True,
+                        "stock": dict(self.stock_reg["stock"])}
+            self.log("window_stock_redefine_rejected", {
+                "existing": dict(self.stock_reg["stock"]),
+                "attempted": norm})
+            return {"type": "WIN_STOCK_REG_ACK", "terminal": self.aid,
+                    "accepted": False, "reason": "stock_redefined"}
+        self.stock_reg = {"stock": norm, "fingerprint": fp,
+                          "registered_at": round(self.sim.now, 4)}
+        self.log("window_stock_registered", {"stock": norm,
+                                             "fingerprint": fp})
+        return {"type": "WIN_STOCK_REG_ACK", "terminal": self.aid,
+                "accepted": True, "stock": norm}
+
+    def window_stock_status(self) -> dict:
+        """窗口本机库存视图：起始库存、已预留、已发出、当前可用。"""
+        if self.stock_reg is None:
+            return {"terminal": self.aid, "registered": False}
+        held: Dict[str, int] = {}
+        issued: Dict[str, int] = {}
+        for rec in self.reservations.values():
+            if rec["status"] == "revoked":
+                # 已取消：未领部分已收回，只剩已发出仍记在原预约上
+                for item, qty in rec["issued"].items():
+                    issued[item] = issued.get(item, 0) + qty
+                continue
+            for item, qty in rec["items"].items():
+                held[item] = held.get(item, 0) + qty
+            for item, qty in rec["issued"].items():
+                issued[item] = issued.get(item, 0) + qty
+        available = {}
+        for item, qty in self.stock_reg["stock"].items():
+            available[item] = qty - held.get(item, 0)
+        return {
+            "terminal": self.aid, "registered": True,
+            "initial": dict(self.stock_reg["stock"]),
+            "held": dict(sorted(held.items())),
+            "issued": dict(sorted(issued.items())),
+            "available": dict(sorted(available.items())),
+        }
+
+    # ------------------------------------------------- 窗口侧预留/取消确认
+    def _window_available(self) -> Dict[str, int]:
+        if self.stock_reg is None:
+            return {}
+        held: Dict[str, int] = {}
+        for rec in self.reservations.values():
+            if rec["status"] == "revoked":
+                continue
+            for item, qty in rec["items"].items():
+                held[item] = held.get(item, 0) + qty
+        return {item: qty - held.get(item, 0)
+                for item, qty in self.stock_reg["stock"].items()}
+
+    def _on_resv_confirm(self, payload: dict) -> dict:
+        """后台发放确认：窗口把本窗口那份物品原子预留下来（本机先确认）。
+
+        断联期间只要这份确认曾在本机确认过，窗口就能凭它发放；重传幂等，
+        迟到/重复确认不能多预留库存。
+        """
+        res_id = payload["res_id"]
+        app_id = payload["app_id"]
+        try:
+            items = resv.items_dict(payload["items"])
+        except ValueError as exc:
+            return {"type": "RESV_CONFIRM_ACK", "terminal": self.aid,
+                    "res_id": res_id, "decision": "nack",
+                    "reason": "bad_items", "detail": str(exc)}
+        fp = resv.reservation_fingerprint(app_id, items)
+        existing = self.reservations.get(res_id)
+        if existing is not None:
+            if existing["fingerprint"] == fp and \
+                    existing["status"] == "confirmed":
+                return {"type": "RESV_CONFIRM_ACK", "terminal": self.aid,
+                        "res_id": res_id, "decision": "confirmed",
+                        "idempotent": True,
+                        "items": dict(existing["items"])}
+            if existing["fingerprint"] != fp:
+                # 复用预约号但内容不同：拒绝，原单不动
+                self.log("resv_id_content_conflict", {
+                    "res_id": res_id, "existing_app": existing["app_id"]})
+                return {"type": "RESV_CONFIRM_ACK", "terminal": self.aid,
+                        "res_id": res_id, "decision": "nack",
+                        "reason": "resv_id_content_conflict"}
+            # 已取消的预约号不得被重复确认重新激活
+            return {"type": "RESV_CONFIRM_ACK", "terminal": self.aid,
+                    "res_id": res_id, "decision": "nack",
+                    "reason": "reservation_revoked"}
+        if self.stock_reg is None:
+            return {"type": "RESV_CONFIRM_ACK", "terminal": self.aid,
+                    "res_id": res_id, "decision": "nack",
+                    "reason": "stock_not_registered"}
+        # 只有本窗口整份都留得足才确认；不足则一件都不留
+        avail = self._window_available()
+        shortage = {item: qty - avail.get(item, 0)
+                    for item, qty in items.items()
+                    if qty > avail.get(item, 0)}
+        if shortage:
+            self.log("resv_confirm_insufficient", {
+                "res_id": res_id, "shortage": shortage,
+                "available": avail})
+            return {"type": "RESV_CONFIRM_ACK", "terminal": self.aid,
+                    "res_id": res_id, "decision": "nack",
+                    "reason": "insufficient_stock", "shortage": shortage}
+        rec = {
+            "app_id": app_id, "items": items, "status": "confirmed",
+            "issued": {}, "claims": {}, "claim_order": [],
+            "revoke_confirmed": False, "fingerprint": fp,
+        }
+        self.reservations[res_id] = rec
+        self.log("reservation_confirmed_locally", {
+            "res_id": res_id, "app_id": app_id, "items": items,
+            "available_after": self._window_available()})
+        return {"type": "RESV_CONFIRM_ACK", "terminal": self.aid,
+                "res_id": res_id, "decision": "confirmed",
+                "items": items}
+
+    def _on_resv_revoke(self, payload: dict) -> dict:
+        """教员取消已确认预约：窗口收回该预约的未领部分并拒绝新领取。
+
+        已发出的物品照常记在原预约上；本操作幂等，迟到/重复的取消不能
+        多释放库存。一旦本机确认收回，该预约的新领取一律拒绝。
+        """
+        res_id = payload["res_id"]
+        rec = self.reservations.get(res_id)
+        if rec is None:
+            return {"type": "RESV_REVOKE_ACK", "terminal": self.aid,
+                    "res_id": res_id, "decision": "unknown",
+                    "idempotent": True}
+        if rec["revoke_confirmed"]:
+            return {"type": "RESV_REVOKE_ACK", "terminal": self.aid,
+                    "res_id": res_id, "decision": "revoked",
+                    "idempotent": True,
+                    "released": rec.get("last_released", {}),
+                    "issued": dict(rec["issued"])}
+        released = resv.released_on_revoke(rec["items"], rec["issued"])
+        rec["status"] = "revoked"
+        rec["revoke_confirmed"] = True
+        rec["last_released"] = released
+        self.log("reservation_revoked_locally", {
+            "res_id": res_id, "app_id": rec["app_id"],
+            "released": released, "issued": dict(rec["issued"]),
+            "available_after": self._window_available()})
+        return {"type": "RESV_REVOKE_ACK", "terminal": self.aid,
+                "res_id": res_id, "decision": "revoked",
+                "released": released, "issued": dict(rec["issued"])}
+
+    # =============================================== 窗口侧：分窗领取（本地）
+    #
+    # 领取是窗口本机操作：即使与后台断联，只要预约的发放确认曾在本机确认，
+    # 就能按预约发放。每次领取带窗口内唯一操作号，指定物品和件数；整次都
+    # 能满足才确认，结果在本机确认时即固定，重启后仍有效。
+    def local_claim(self, res_id: str, op_id: str, item: str,
+                    qty: int) -> dict:
+        rec = self.reservations.get(res_id)
+        if rec is None:
+            return {"accepted": False, "reason": "unknown_reservation"}
+        fp = resv.claim_fingerprint(res_id, item, qty)
+        # 窗口内操作号全局唯一：同号同内容返回原确认，改内容拒绝
+        if op_id in self.claim_index:
+            old = self.claim_index[op_id]
+            if old["fingerprint"] == fp:
+                old_rec = self.reservations.get(old["res_id"], {})
+                cached = old_rec.get("claims", {}).get(op_id)
+                if cached is not None:
+                    result = dict(cached)
+                    # 重送语义：返回的是同一份已固定确认结果
+                    result["idempotent"] = True
+                    return result
+                return {"accepted": True, "idempotent": True, "op_id": op_id}
+            return {"accepted": False, "reason": "op_id_content_conflict",
+                    "existing_res": old["res_id"]}
+        if not isinstance(qty, int) or isinstance(qty, bool) or qty <= 0:
+            return {"accepted": False, "reason": "qty_must_be_positive_int"}
+        if not isinstance(item, str) or not item:
+            return {"accepted": False, "reason": "bad_item"}
+        if rec["status"] == "revoked":
+            # 窗口一旦确认收回未领部分，就拒绝这份预约的新领取
+            return {"accepted": False, "reason": "reservation_revoked"}
+        if item not in rec["items"]:
+            return {"accepted": False, "reason": "item_not_in_reservation"}
+        remain = resv.remaining_of(rec["items"], rec["issued"], item)
+        if qty > remain:
+            # 整次都能满足才确认：不足则整次拒绝，不发部分
+            return {"accepted": False, "reason": "insufficient_remaining",
+                    "remaining": remain, "requested": qty}
+        rec["issued"][item] = rec["issued"].get(item, 0) + qty
+        record = {
+            "accepted": True, "idempotent": False, "op_id": op_id,
+            "res_id": res_id, "item": item, "qty": qty,
+            "issued_after": dict(rec["issued"]),
+            "confirmed_at": round(self.sim.now, 4),
+        }
+        rec["claims"][op_id] = record
+        rec["claim_order"].append(op_id)
+        self.claim_index[op_id] = {"res_id": res_id, "fingerprint": fp,
+                                   "synced": False}
+        self.log("claim_confirmed_locally", {
+            "res_id": res_id, "op_id": op_id, "item": item, "qty": qty,
+            "issued": dict(rec["issued"])})
+        self._arm_resv_sync()
+        return dict(record)
+
+    def local_reservation_view(self, res_id: str) -> dict:
+        rec = self.reservations.get(res_id)
+        if rec is None:
+            return {"terminal": self.aid, "res_id": res_id, "known": False}
+        return {
+            "terminal": self.aid, "res_id": res_id, "known": True,
+            "app_id": rec["app_id"], "status": rec["status"],
+            "items": dict(rec["items"]), "issued": dict(rec["issued"]),
+            "remaining": {item: resv.remaining_of(
+                rec["items"], rec["issued"], item)
+                for item in rec["items"]},
+            "claims": [dict(rec["claims"][oid]) for oid in rec["claim_order"]],
+            "revoke_confirmed": rec["revoke_confirmed"],
+        }
+
+    def _on_resv_window_query(self, payload: dict) -> dict:
+        res_id = payload["res_id"]
+        rec = self.reservations.get(res_id)
+        if rec is None:
+            return {"type": "RESV_WINDOW_QUERY_REPLY", "terminal": self.aid,
+                    "res_id": res_id, "known": False,
+                    "stock": self.window_stock_status()}
+        return {"type": "RESV_WINDOW_QUERY_REPLY", "terminal": self.aid,
+                "res_id": res_id, "known": True, "status": rec["status"],
+                "items": dict(rec["items"]), "issued": dict(rec["issued"]),
+                "revoke_confirmed": rec["revoke_confirmed"],
+                "claims": [dict(rec["claims"][oid])
+                           for oid in rec["claim_order"]],
+                "stock": self.window_stock_status()}
+
+    # ------------------------------------- 本地领取 → 后台幂等复制（断联可办）
+    def _arm_resv_sync(self) -> None:
+        if self._resv_sync_on:
+            return
+        self._resv_sync_on = True
+        self.set_timer("resv-sync", self.SYNC_TICK, self._resv_sync_flush)
+
+    def _resv_sync_flush(self) -> None:
+        self._resv_sync_on = False
+        if not self.alive:
+            return
+        pending = False
+        for op_id, idx in self.claim_index.items():
+            if idx["synced"]:
+                continue
+            res_id = idx["res_id"]
+            rec = self.reservations.get(res_id)
+            if rec is None or op_id not in rec.get("claims", {}):
+                continue
+            pending = True
+            claim = rec["claims"][op_id]
+            self._send_claim_record(claim, idx)
+        if pending:
+            self._arm_resv_sync()
+
+    def _send_claim_record(self, claim: dict, idx: dict) -> None:
+        payload = {
+            "type": "CLAIM_RECORD", "terminal": self.aid,
+            "res_id": claim["res_id"], "op_id": claim["op_id"],
+            "item": claim["item"], "qty": claim["qty"],
+            "confirmed_at": claim["confirmed_at"],
+        }
+
+        def _reply(reply, oid=claim["op_id"]):
+            cur = self.claim_index.get(oid)
+            if cur is None:
+                return
+            if reply.get("accepted"):
+                cur["synced"] = True
+                self.log("claim_synced", {"op_id": oid,
+                                          "res_id": reply.get("res_id")})
+            else:
+                self.log("claim_sync_rejected", {
+                    "op_id": oid, "reason": reply.get("reason")})
+
+        self.rpc_send("coordinator", payload, timeout=self.SYNC_TIMEOUT,
+                      on_reply=_reply, max_retries=10_000)
+
+    def _on_claim_record(self, payload: dict) -> dict:
+        """后台通常是领取结果的接收方；这里处理重传/核对的幂等应答。"""
+        op_id = payload["op_id"]
+        res_id = payload["res_id"]
+        rec = self.reservations.get(res_id)
+        if rec is None:
+            return {"accepted": False, "reason": "unknown_reservation"}
+        cached = rec["claims"].get(op_id)
+        if cached is None:
+            return {"accepted": False, "reason": "unknown_claim"}
+        if cached["item"] == payload["item"] and \
+                cached["qty"] == payload["qty"]:
+            return {"accepted": True, "idempotent": True,
+                    "res_id": res_id}
+        return {"accepted": False, "reason": "op_id_content_conflict"}
+
     # ================================================================ 重启
     def reboot(self) -> None:
         """模拟终端重启：进程死亡再拉起，磁盘日志保留，内存态由日志重建。"""
@@ -836,6 +1175,12 @@ class Terminal(Actor):
         self.hold = None
         self.relayout_orders = {}
         self._recover_relayout()
+        # 教具窗口：起始库存、预留、领取与收回全部事件溯源，重启后仍有效
+        self.stock_reg = None
+        self.reservations = {}
+        self.claim_index = {}
+        self._resv_sync_on = False
+        self._recover_window()
         self.alive = True
         self.log("terminal_reboot_done", {
             "restored_version": self.version,
@@ -847,6 +1192,9 @@ class Terminal(Actor):
                any(not r["synced"] for r in st["ops"].values())
                for st in self.exercises.values()):
             self._arm_sync()
+        # 重启后若有未复制的领取，重新向后台同步
+        if any(not idx["synced"] for idx in self.claim_index.values()):
+            self._arm_resv_sync()
 
     def _recover_exercises(self) -> None:
         """逐条重放练习事件，重建题面、答题格、操作结果、交卷与负责权。"""
@@ -945,3 +1293,59 @@ class Terminal(Actor):
                     "group": None, "step": -1, "status": "cleared",
                     "last_applied_layout": None})
                 rec["status"] = "cleared"
+
+    def _recover_window(self) -> None:
+        """从哈希链日志重建窗口库存、预约、领取与收回（事件溯源）。
+
+        实际发放和领取结果在本机确认时即固定：重建后已发件数、已收回事实
+        与操作号确认结果全部恢复，重启不改变任何已确认结论。
+        """
+        for entry in self.journal:
+            etype = entry["type"]
+            d = entry["detail"]
+            if etype == "window_stock_registered":
+                self.stock_reg = {
+                    "stock": dict(d["stock"]),
+                    "fingerprint": d["fingerprint"],
+                    "registered_at": d.get("registered_at", entry["time"])}
+            elif etype == "reservation_confirmed_locally":
+                self.reservations[d["res_id"]] = {
+                    "app_id": d["app_id"], "items": dict(d["items"]),
+                    "status": "confirmed", "issued": {}, "claims": {},
+                    "claim_order": [], "revoke_confirmed": False,
+                    "fingerprint": resv.reservation_fingerprint(
+                        d["app_id"], d["items"])}
+            elif etype == "claim_confirmed_locally":
+                rec = self.reservations[d["res_id"]]
+                rec["issued"] = dict(d["issued"])
+                record = {
+                    "accepted": True, "idempotent": False,
+                    "op_id": d["op_id"], "res_id": d["res_id"],
+                    "item": d["item"], "qty": d["qty"],
+                    "issued_after": dict(d["issued"]),
+                    "confirmed_at": entry["time"]}
+                rec["claims"][d["op_id"]] = record
+                if d["op_id"] not in rec["claim_order"]:
+                    rec["claim_order"].append(d["op_id"])
+                # 操作号索引同样重建：重启后同号重送必须返回原确认结果
+                self.claim_index[d["op_id"]] = {
+                    "res_id": d["res_id"],
+                    "fingerprint": resv.claim_fingerprint(
+                        d["res_id"], d["item"], d["qty"]),
+                    "synced": self._claim_was_synced(d["op_id"])}
+            elif etype == "claim_synced":
+                idx = self.claim_index.get(d["op_id"])
+                if idx is not None:
+                    idx["synced"] = True
+            elif etype == "reservation_revoked_locally":
+                rec = self.reservations[d["res_id"]]
+                rec["status"] = "revoked"
+                rec["revoke_confirmed"] = True
+                rec["last_released"] = dict(d["released"])
+
+    def _claim_was_synced(self, op_id: str) -> bool:
+        for e in self.journal:
+            if e["type"] == "claim_synced" \
+                    and e["detail"]["op_id"] == op_id:
+                return True
+        return False

@@ -24,6 +24,7 @@ from relayout import (
     EMPTY, explain_blockage, joint_legal, plan_path,
     validate_order_input, validate_registration,
 )
+import reserve as resv
 
 
 class Coordinator(Actor):
@@ -36,6 +37,9 @@ class Coordinator(Actor):
     MAINT_TICK = 4.0
     # 拒绝单 ABORT 的维护节拍兜底次数（RPC 自身另有可靠重传）
     MAX_ABORT = 12
+    # 教具预约/分窗领取的可靠 RPC 参数（有限恢复后必达）
+    RESV_TIMEOUT = 2.0
+    RESV_RETRIES = 10_000
 
     def __init__(self, sim, members: List[str]):
         super().__init__(sim, "coordinator")
@@ -63,6 +67,19 @@ class Coordinator(Actor):
         self.relayout_groups: Dict[str, dict] = {}
         # 换版单：order_id -> 工作流状态（waiting/done/rejected 全留痕）
         self.relayout_orders: Dict[str, dict] = {}
+        # ============================================================
+        # 教具预约/分窗领取后台状态（无共享数据库；窗口各持本机权威状态）
+        # window_stock[w] = {initial:{item:qty}, registered:bool, acked:bool,
+        #                     fingerprint}
+        self.window_stock: Dict[str, dict] = {}
+        # 后台影子可用余量：available[w] = {item: qty}
+        self.available: Dict[str, Dict[str, int]] = {}
+        # 已登记的交卷申请：app_id -> {items, fingerprint, registered_at}
+        self.applications: Dict[str, dict] = {}
+        # 预约单：res_id -> 工作流状态（waiting/confirmed/rejected/cancelled）
+        self.reservations: Dict[str, dict] = {}
+        # 取消单：cancel_id -> 工作流状态（waiting/done/rejected）
+        self.cancel_orders: Dict[str, dict] = {}
         self._maint_on = False
 
     # -------------------------------------------------------------- 入口
@@ -275,6 +292,12 @@ class Coordinator(Actor):
             return self._on_ex_status(payload)
         if ptype == "RELAYOUT_HOLD_NOTIFY":
             # 终端占屏/解除的主动通知（尽力而为，丢失也有维护节拍查询兜底）
+            return {"type": "ACK", "accepted": True}
+        # --------------------------------------------- 教具预约/分窗领取协议
+        if ptype == "CLAIM_RECORD":
+            return self._on_claim_record(payload)
+        if ptype == "RESV_WINDOW_QUERY_REPLY":
+            # 维护节拍对账应答由注册的 RPC 回调消费，这里兜底 ACK
             return {"type": "ACK", "accepted": True}
         # 终端主动消息在截图协议中不存在
         raise ValueError(f"coordinator 未知消息 {ptype}")
@@ -1056,6 +1079,495 @@ class Coordinator(Actor):
                 timeout=self.RELAYOUT_TIMEOUT, on_reply=_reply,
                 max_retries=self.RELAYOUT_RETRIES)
 
+    # ====================================== 教具预约/分窗领取：窗口库存登记
+    def register_window_stock(self, window: str, stock: dict) -> dict:
+        """教员登记一个终端窗口的起始库存（窗口本机为权威，后台持影子）。
+
+        同窗口同内容重送幂等，改内容拒绝；RPC 可靠送达，窗口 ACK 后该窗口
+        库存才进入可预留池。窗口暂时无法确认时单子等待，恢复后续办。
+        """
+        if window not in self.members:
+            return {"window": window, "accepted": False,
+                    "reason": "unknown_window"}
+        try:
+            norm = resv.items_dict(stock)
+        except ValueError as exc:
+            return {"window": window, "accepted": False,
+                    "reason": "bad_stock", "detail": str(exc)}
+        fp = resv.items_fingerprint(norm)
+        if window in self.window_stock:
+            old = self.window_stock[window]
+            if old["fingerprint"] == fp:
+                return {"window": window, "accepted": True,
+                        "idempotent": True, "acked": old["acked"]}
+            self.log("window_stock_redefine_rejected", {"window": window})
+            return {"window": window, "accepted": False,
+                    "reason": "stock_redefined"}
+        rec = {"initial": norm, "fingerprint": fp, "registered": True,
+               "acked": False}
+        self.window_stock[window] = rec
+        self.log("window_stock_registration_requested", {
+            "window": window, "stock": norm, "fingerprint": fp})
+        self._send_stock_reg(window)
+        self._arm_maint()
+        return {"window": window, "accepted": True, "acked": False}
+
+    def _send_stock_reg(self, window: str) -> None:
+        rec = self.window_stock[window]
+
+        def _reply(reply, w=window):
+            cur = self.window_stock.get(w)
+            if cur is None:
+                return
+            if reply.get("accepted"):
+                if not cur["acked"]:
+                    cur["acked"] = True
+                    self.available.setdefault(w, {})
+                    for item, qty in cur["initial"].items():
+                        self.available[w][item] = \
+                            self.available[w].get(item, 0) + qty
+                    self.log("window_stock_confirmed", {
+                        "window": w, "stock": dict(cur["initial"]),
+                        "available": dict(self.available[w])})
+            else:
+                self.log("window_stock_reg_nack", {
+                    "window": w, "reason": reply.get("reason")})
+
+        self.rpc_send(window, {
+            "type": "WIN_STOCK_REG", "stock": rec["initial"],
+        }, timeout=self.RESV_TIMEOUT, on_reply=_reply,
+           max_retries=self.RESV_RETRIES)
+
+    # ------------------------------------------------------- 交卷申请登记
+    def register_application(self, app_id: str, items: dict) -> dict:
+        """登记一份后台已收到的练习交卷申请及其整套教具需求。
+
+        一份交卷只能成功预约一次：同一申请已有在途/已确认预约时再约拒绝。
+        """
+        try:
+            norm = resv.items_dict(items)
+        except ValueError as exc:
+            return {"app_id": app_id, "accepted": False,
+                    "reason": "bad_items", "detail": str(exc)}
+        if app_id in self.applications:
+            old = self.applications[app_id]
+            if old["fingerprint"] == resv.items_fingerprint(norm):
+                return {"app_id": app_id, "accepted": True,
+                        "idempotent": True}
+            return {"app_id": app_id, "accepted": False,
+                    "reason": "app_redefined"}
+        self.applications[app_id] = {
+            "items": norm, "fingerprint": resv.items_fingerprint(norm),
+            "registered_at": round(self.sim.now, 4)}
+        self.log("application_registered", {
+            "app_id": app_id, "items": norm})
+        return {"app_id": app_id, "accepted": True}
+
+    # ----------------------------------------------------------- 提交预约
+    def reserve(self, res_id: str, app_id: str) -> dict:
+        """凭已登记交卷申请按预约号发起整套预约。
+
+        返回 waiting（已受理，分窗确认在途）或 rejected（同步拒绝）。
+        同号同内容重送返回同一单；同号改内容拒绝。只有整套所需库存都留足
+        才确认；库存不足整单拒绝且不占用任何库存。
+        """
+        if res_id in self.reservations:
+            old = self.reservations[res_id]
+            if old["app_id"] == app_id:
+                return {"res_id": res_id, "state": old["state"],
+                        "idempotent": True, "reason": old.get("reason")}
+            return {"res_id": res_id, "state": "rejected",
+                    "reason": "resv_id_content_conflict"}
+        app = self.applications.get(app_id)
+        if app is None:
+            return self._reject_reservation(
+                res_id, app_id, "unknown_application")
+        # 一份交卷只能成功预约一次（在途或已确认都算占用该申请）
+        active = next((r for r in self.reservations.values()
+                       if r["app_id"] == app_id and r["state"]
+                       in ("waiting", "confirmed")), None)
+        if active is not None:
+            return self._reject_reservation(
+                res_id, app_id, "application_already_reserved",
+                reason_extra={"blocking_res": active["res_id"]})
+        requested = app["items"]
+        # 只在已 ACK 登记的窗口池里规划
+        pool = {w: dict(self.available.get(w, {}))
+                for w, rec in self.window_stock.items() if rec["acked"]}
+        window_order = [w for w in self.members
+                        if self.window_stock.get(w, {}).get("acked")]
+        shortage = resv.check_sufficient(pool, requested)
+        if shortage:
+            return self._reject_reservation(
+                res_id, app_id, "insufficient_stock",
+                reason_extra={"shortage": shortage})
+        allocation, gap = resv.plan_allocation(
+            pool, requested, window_order)
+        if gap:
+            return self._reject_reservation(
+                res_id, app_id, "insufficient_stock",
+                reason_extra={"shortage": gap})
+        # 整套可留：后台影子原子预留（先记账），随后逐窗口取本机确认
+        resv.deduct_hold(self.available, allocation)
+        order = {
+            "res_id": res_id, "app_id": app_id,
+            "items": dict(requested),
+            "allocation": {w: dict(p) for w, p in allocation.items()},
+            "state": "waiting", "phase": "confirm",
+            "confirmed_windows": [], "revoked_windows": [],
+            # 各窗口已发/已收回（由窗口幂等复制 + 维护对账补齐）
+            "issued": {w: {} for w in allocation},
+            "released": {w: {} for w in allocation},
+            "claims": {}, "pending_revokes": [],
+            "reason": None, "fingerprint":
+                resv.reservation_fingerprint(app_id, requested),
+        }
+        self.reservations[res_id] = order
+        self.log("reservation_requested", {
+            "res_id": res_id, "app_id": app_id,
+            "items": dict(requested),
+            "allocation": order["allocation"]})
+        self._arm_maint()
+        for w in allocation:
+            self._send_resv_confirm(order, w)
+        return {"res_id": res_id, "state": "waiting",
+                "allocation": order["allocation"]}
+
+    def _reject_reservation(self, res_id, app_id, reason,
+                            reason_extra=None) -> dict:
+        order = {
+            "res_id": res_id, "app_id": app_id, "items": None,
+            "allocation": {}, "state": "rejected", "phase": "rejected",
+            "confirmed_windows": [], "revoked_windows": [],
+            "issued": {}, "released": {}, "claims": {},
+            "pending_revokes": [], "reason": reason, "fingerprint": None,
+        }
+        if reason_extra:
+            order.update(reason_extra)
+        self.reservations[res_id] = order
+        self.log("reservation_rejected", {
+            "res_id": res_id, "app_id": app_id, "reason": reason,
+            "extra": reason_extra})
+        return {"res_id": res_id, "state": "rejected", "reason": reason}
+
+    def _send_resv_confirm(self, order: dict, window: str) -> None:
+        res_id = order["res_id"]
+        items = order["allocation"][window]
+
+        def _reply(reply, o=order, w=window):
+            self._on_resv_confirm_ack(o, w, reply)
+
+        self.rpc_send(window, {
+            "type": "RESV_CONFIRM", "res_id": res_id,
+            "app_id": order["app_id"], "items": items,
+        }, timeout=self.RESV_TIMEOUT, on_reply=_reply,
+           max_retries=self.RESV_RETRIES)
+
+    def _on_resv_confirm_ack(self, order: dict, window: str,
+                             reply: dict) -> None:
+        cur = self.reservations.get(order["res_id"])
+        # 迟到应答（订单已取消/拒绝/已办结）：忽略，不改任何库存
+        if cur is None or cur is not order or \
+                cur["state"] not in ("waiting", "confirmed"):
+            return
+        if reply.get("decision") != "confirmed":
+            # 窗口本机拒绝（如与后台影子分歧）：整单失败，补偿已确认窗口
+            self._fail_reservation(order, reply.get("reason",
+                                                    "window_nack"))
+            return
+        if window in cur["confirmed_windows"]:
+            return  # 重复 ACK：幂等，不重复推进
+        cur["confirmed_windows"].append(window)
+        self.log("reservation_window_confirmed", {
+            "res_id": cur["res_id"], "window": window,
+            "items": cur["allocation"][window]})
+        expect = set(cur["allocation"])
+        if set(cur["confirmed_windows"]) == expect:
+            cur["state"] = "confirmed"
+            cur["phase"] = "confirmed"
+            self.log("reservation_confirmed", {
+                "res_id": cur["res_id"], "app_id": cur["app_id"],
+                "windows": sorted(expect),
+                "allocation": cur["allocation"]})
+
+    def _fail_reservation(self, order: dict, reason: str) -> None:
+        """分窗确认失败：整单拒绝，向已确认窗口发取消并归还影子预留。"""
+        if order["state"] == "rejected":
+            return
+        order["state"] = "rejected"
+        order["phase"] = "rejected"
+        order["reason"] = reason
+        # 归还后台影子里本单的全部预留（确认窗口的真实库存由 REVOKE 收回）
+        for w, pool in order["allocation"].items():
+            if w in order["confirmed_windows"]:
+                self._send_revoke(order, w)
+            else:
+                resv.add_back(self.available, w, pool)
+        self.log("reservation_rejected", {
+            "res_id": order["res_id"], "app_id": order["app_id"],
+            "reason": reason,
+            "compensated_windows": list(order["confirmed_windows"])})
+
+    # ------------------------------------------------------------- 取消预约
+    def cancel_reservation(self, cancel_id: str, res_id: str) -> dict:
+        """教员按取消编号取消一份已确认预约。
+
+        已发出的物品照常记在原预约上；窗口确认收回未领部分后，后台立即把
+        该窗口收回的库存用于新预约，即使别的窗口还失联。同号同内容幂等，
+        改内容拒绝；超时不能推定失联窗口已收回。
+        """
+        if cancel_id in self.cancel_orders:
+            old = self.cancel_orders[cancel_id]
+            if old["res_id"] == res_id:
+                return {"cancel_id": cancel_id, "state": old["state"],
+                        "idempotent": True, "reason": old.get("reason")}
+            return {"cancel_id": cancel_id, "state": "rejected",
+                    "reason": "cancel_id_content_conflict"}
+        order = self.reservations.get(res_id)
+        if order is None:
+            return self._reject_cancel(cancel_id, res_id,
+                                       "unknown_reservation")
+        if order["state"] == "rejected":
+            return self._reject_cancel(cancel_id, res_id,
+                                       "reservation_was_rejected")
+        if order["state"] == "cancelled":
+            return self._reject_cancel(cancel_id, res_id,
+                                       "already_cancelled")
+        if order["state"] == "waiting":
+            # 分窗确认尚未全部完成：明确拒绝取消，预约继续确认流程
+            return self._reject_cancel(cancel_id, res_id,
+                                       "reservation_not_confirmed_yet")
+        cancel = {
+            "cancel_id": cancel_id, "res_id": res_id,
+            "state": "waiting", "ack_windows": [],
+            "reason": None,
+        }
+        self.cancel_orders[cancel_id] = cancel
+        order["pending_revokes"].append(cancel_id)
+        self.log("reservation_cancel_requested", {
+            "cancel_id": cancel_id, "res_id": res_id})
+        self._arm_maint()
+        for w in order["allocation"]:
+            self._send_revoke(order, w, cancel_id)
+        return {"cancel_id": cancel_id, "state": "waiting"}
+
+    def _reject_cancel(self, cancel_id, res_id, reason) -> dict:
+        cancel = {"cancel_id": cancel_id, "res_id": res_id,
+                  "state": "rejected", "ack_windows": [], "reason": reason}
+        self.cancel_orders[cancel_id] = cancel
+        self.log("reservation_cancel_rejected", {
+            "cancel_id": cancel_id, "res_id": res_id, "reason": reason})
+        return {"cancel_id": cancel_id, "state": "rejected", "reason": reason}
+
+    def _send_revoke(self, order: dict, window: str,
+                     cancel_id: Optional[str] = None) -> None:
+        res_id = order["res_id"]
+        cid = cancel_id or (order["pending_revokes"][-1]
+                            if order["pending_revokes"] else None)
+
+        def _reply(reply, o=order, w=window, c=cid):
+            self._on_revoke_ack(o, w, c, reply)
+
+        self.rpc_send(window, {
+            "type": "RESV_REVOKE", "res_id": res_id,
+            "cancel_id": cid,
+        }, timeout=self.RESV_TIMEOUT, on_reply=_reply,
+           max_retries=self.RESV_RETRIES)
+
+    def _on_revoke_ack(self, order: dict, window: str,
+                       cancel_id: Optional[str], reply: dict) -> None:
+        cur = self.reservations.get(order["res_id"])
+        if cur is None or cur is not order:
+            return
+        if reply.get("decision") == "unknown":
+            # 窗口从未有此预约（如失败补偿时）：影子已直接归还，无需处理
+            return
+        released = reply.get("released", {})
+        # 幂等：同一窗口的收回只入账一次，迟到/重复确认不能多释放库存
+        already = cur["released"].get(window, {})
+        new_release = {item: qty for item, qty in released.items()
+                       if already.get(item, 0) < qty}
+        if new_release:
+            resv.add_back(self.available, window, new_release)
+            merged = dict(already)
+            for item, qty in released.items():
+                merged[item] = max(merged.get(item, 0), qty)
+            cur["released"][window] = merged
+            self.log("reservation_stock_returned", {
+                "res_id": cur["res_id"], "window": window,
+                "released": merged,
+                "available_window": dict(self.available.get(window, {}))})
+        if cancel_id is not None:
+            cancel = self.cancel_orders.get(cancel_id)
+            if cancel is not None and window not in cancel["ack_windows"]:
+                cancel["ack_windows"].append(window)
+                expect = set(cur["allocation"])
+                if set(cancel["ack_windows"]) == expect:
+                    cancel["state"] = "done"
+                    cur["state"] = "cancelled"
+                    cur["phase"] = "cancelled"
+                    if cancel_id in cur["pending_revokes"]:
+                        cur["pending_revokes"].remove(cancel_id)
+                    self.log("reservation_cancelled", {
+                        "cancel_id": cancel_id,
+                        "res_id": cur["res_id"],
+                        "windows": sorted(expect)})
+
+    # ------------------------------------------------- 窗口领取结果的复制
+    def _on_claim_record(self, payload: dict) -> dict:
+        res_id = payload["res_id"]
+        op_id = payload["op_id"]
+        window = payload["terminal"]
+        item = payload["item"]
+        qty = payload["qty"]
+        order = self.reservations.get(res_id)
+        if order is None:
+            return {"accepted": False, "reason": "unknown_reservation"}
+        fp = resv.claim_fingerprint(res_id, item, qty)
+        # 后台领取操作号按 (窗口, 操作号) 唯一：同号同内容幂等，改内容拒绝
+        key = (window, op_id)
+        if key in order["claims"]:
+            if order["claims"][key]["fingerprint"] == fp:
+                return {"accepted": True, "idempotent": True,
+                        "res_id": res_id}
+            return {"accepted": False,
+                    "reason": "op_id_content_conflict"}
+        if order["state"] not in ("confirmed", "cancelled"):
+            return {"accepted": False, "reason": "reservation_not_active"}
+        if window not in order["allocation"]:
+            return {"accepted": False, "reason": "window_not_in_reservation"}
+        if item not in order["allocation"][window]:
+            return {"accepted": False, "reason": "item_not_in_window_share"}
+        issued = order["issued"].setdefault(window, {})
+        # 不得超过该窗口该物品的预留件数（已收回部分更不能再发）
+        cap = order["allocation"][window][item]
+        if issued.get(item, 0) + qty > cap:
+            return {"accepted": False, "reason": "exceeds_window_reservation"}
+        if order["state"] == "cancelled":
+            # 窗口已确认收回后，后台拒收任何新领取（窗口侧也会拒）
+            return {"accepted": False, "reason": "reservation_revoked"}
+        issued[item] = issued.get(item, 0) + qty
+        order["claims"][key] = {
+            "window": window, "op_id": op_id, "item": item, "qty": qty,
+            "fingerprint": fp, "confirmed_at": payload.get("confirmed_at")}
+        self.log("claim_recorded", {
+            "res_id": res_id, "window": window, "op_id": op_id,
+            "item": item, "qty": qty, "issued_window": dict(issued)})
+        return {"accepted": True, "idempotent": False, "res_id": res_id}
+
+    # --------------------------------------------------------------- 查询
+    def query_reservation(self, res_id: str) -> dict:
+        """按预约号查预约结果、各窗口已发/已收回件数、待确认窗口。"""
+        order = self.reservations.get(res_id)
+        if order is None:
+            return {"res_id": res_id, "state": "unknown"}
+        all_windows = sorted(order["allocation"])
+        pending = [w for w in all_windows
+                   if w not in order["confirmed_windows"]]
+        return {
+            "res_id": res_id, "state": order["state"],
+            "app_id": order["app_id"],
+            "reason": order.get("reason"),
+            "items": (None if order["items"] is None
+                      else dict(order["items"])),
+            "allocation": {w: dict(p) for w, p in
+                           order["allocation"].items()},
+            "confirmed_windows": list(order["confirmed_windows"]),
+            "pending_windows": pending,
+            "issued": {w: dict(order["issued"].get(w, {}))
+                       for w in all_windows},
+            "released": {w: dict(order["released"].get(w, {}))
+                         for w in all_windows},
+            "claims": [
+                {"window": c["window"], "op_id": c["op_id"],
+                 "item": c["item"], "qty": c["qty"]}
+                for c in order["claims"].values()],
+        }
+
+    def query_cancel(self, cancel_id: str) -> dict:
+        cancel = self.cancel_orders.get(cancel_id)
+        if cancel is None:
+            return {"cancel_id": cancel_id, "state": "unknown"}
+        return dict(cancel)
+
+    def query_window_stock(self, window: str) -> dict:
+        rec = self.window_stock.get(window)
+        if rec is None:
+            return {"window": window, "known": False}
+        return {
+            "window": window, "known": True, "acked": rec["acked"],
+            "initial": dict(rec["initial"]),
+            "available": dict(self.available.get(window, {})),
+        }
+
+    # --------------------------------------------- 维护节拍：重启/分区后推进
+    def _resv_maint(self) -> bool:
+        """推进未 ACK 登记、等待确认的预约与在途取消。返回是否仍有活。"""
+        busy = False
+        # 窗口登记 ACK 未回：可靠 RPC 自身重传，这里兜底重发
+        for w, rec in self.window_stock.items():
+            if not rec["acked"]:
+                busy = True
+                self._send_stock_reg(w)
+        # 预约：waiting 的逐窗口补发确认；cancelled 流程补发在途取消
+        for order in self.reservations.values():
+            if order["state"] == "waiting":
+                busy = True
+                for w, pool in order["allocation"].items():
+                    if w not in order["confirmed_windows"]:
+                        self._send_resv_confirm(order, w)
+            elif order["state"] == "confirmed" and order["pending_revokes"]:
+                busy = True
+                for cid in list(order["pending_revokes"]):
+                    for w in order["allocation"]:
+                        cancel = self.cancel_orders.get(cid)
+                        if cancel is not None and \
+                                w not in cancel["ack_windows"]:
+                            self._send_revoke(order, w, cid)
+        return busy
+
+    def _reconcile_window(self, order: dict, window: str) -> None:
+        """通信恢复后向窗口对账，补齐断联期间的本地领取/收回（后台可滞后）。"""
+        def _reply(reply, o=order, w=window):
+            cur = self.reservations.get(o["res_id"])
+            if cur is None or cur is not order or not reply.get("known"):
+                return
+            # 收回事实以窗口本机先确认为准
+            if reply.get("revoke_confirmed") and \
+                    not cur["released"].get(w):
+                released = resv.released_on_revoke(
+                    cur["allocation"][w], reply.get("issued", {}))
+                if released:
+                    resv.add_back(self.available, w, released)
+                    cur["released"][w] = released
+                    self.log("reservation_reconciled_return", {
+                        "res_id": cur["res_id"], "window": w,
+                        "released": released})
+            # 补齐断联期间窗口已确认但后台缺记的领取
+            for claim in reply.get("claims", []):
+                key = (w, claim["op_id"])
+                if key in cur["claims"]:
+                    continue
+                fp = resv.claim_fingerprint(
+                    cur["res_id"], claim["item"], claim["qty"])
+                cur["claims"][key] = {
+                    "window": w, "op_id": claim["op_id"],
+                    "item": claim["item"], "qty": claim["qty"],
+                    "fingerprint": fp,
+                    "confirmed_at": claim.get("confirmed_at")}
+                issued = cur["issued"].setdefault(w, {})
+                issued[claim["item"]] = issued.get(claim["item"], 0) \
+                    + claim["qty"]
+                self.log("reservation_reconciled_claim", {
+                    "res_id": cur["res_id"], "window": w,
+                    "op_id": claim["op_id"], "item": claim["item"],
+                    "qty": claim["qty"]})
+
+        self.rpc_send(window, {
+            "type": "RESV_WINDOW_QUERY", "res_id": order["res_id"],
+        }, timeout=self.RESV_TIMEOUT, on_reply=_reply,
+           max_retries=self.RESV_RETRIES)
+
     # --------------------------------------------- 维护节拍：重启/分区后推进
     def _arm_maint(self) -> None:
         if self._maint_on:
@@ -1108,6 +1620,22 @@ class Coordinator(Actor):
         # 安全换版：分区/重启/占屏解除后推进等待中的换版单
         if self._relayout_maint():
             busy = True
+        # 教具预约/分窗领取：登记 ACK、分窗确认、在途取消的兜底续办与对账
+        if self._resv_maint():
+            busy = True
+        # 对账只在有未办结取消或距上次对账超过节拍时进行，避免无限重发
+        for order in self.reservations.values():
+            if order["state"] not in ("confirmed", "cancelled"):
+                continue
+            need = bool(order["pending_revokes"]) or \
+                self.sim.now - order.get("last_reconcile_at", -1e9) \
+                >= self.MAINT_TICK * 2
+            if not need:
+                continue
+            order["last_reconcile_at"] = self.sim.now
+            busy = True
+            for w in order["allocation"]:
+                self._reconcile_window(order, w)
         if busy:
             self._arm_maint()
 
@@ -1125,18 +1653,25 @@ class Coordinator(Actor):
         self.op_index = {}
         self.relayout_groups = {}
         self.relayout_orders = {}
+        self.window_stock = {}
+        self.available = {}
+        self.applications = {}
+        self.reservations = {}
+        self.cancel_orders = {}
         self.outstanding = {}
         self.reply_cache = {}
         self._timers = {}
         self._maint_on = False
         self._rebuild_from_journal()
         self._rebuild_relayout()
+        self._rebuild_reservations()
         self.alive = True
         self.log("coordinator_reboot_done", {
             "restored_exercises": sorted(self.exercises),
             "restored_orders": sorted(self.mig_orders),
             "restored_relayout_groups": sorted(self.relayout_groups),
             "restored_relayout_orders": sorted(self.relayout_orders),
+            "restored_reservations": sorted(self.reservations),
         })
         self._arm_maint()
 
@@ -1322,3 +1857,131 @@ class Coordinator(Actor):
             if order["state"] == "waiting":
                 order["path"] = None
                 order["driving"] = False
+
+    # ====================================== 教具预约/分窗领取：重启事件溯源
+    def _rebuild_reservations(self) -> None:
+        """从持久哈希链日志重建窗口库存、交卷申请、预约/取消单与领取结果。
+
+        影子可用余量按"起始库存 − 仍有效预留 + 已收回"重算，绝不依赖易失
+        内存；等待中的预约由维护节拍继续向未确认窗口补发。
+        """
+        for entry in self.journal:
+            t = entry["type"]
+            d = entry["detail"]
+            if t == "window_stock_registration_requested":
+                self.window_stock[d["window"]] = {
+                    "initial": dict(d["stock"]),
+                    "fingerprint": d["fingerprint"],
+                    "registered": True, "acked": False}
+            elif t == "window_stock_confirmed":
+                rec = self.window_stock[d["window"]]
+                rec["acked"] = True
+            elif t == "application_registered":
+                self.applications[d["app_id"]] = {
+                    "items": dict(d["items"]),
+                    "fingerprint": resv.items_fingerprint(d["items"]),
+                    "registered_at": d.get("registered_at", entry["time"])}
+            elif t == "reservation_requested":
+                self.reservations[d["res_id"]] = {
+                    "res_id": d["res_id"], "app_id": d["app_id"],
+                    "items": dict(d["items"]),
+                    "allocation": {w: dict(p) for w, p in
+                                   d["allocation"].items()},
+                    "state": "waiting", "phase": "confirm",
+                    "confirmed_windows": [], "revoked_windows": [],
+                    "issued": {w: {} for w in d["allocation"]},
+                    "released": {w: {} for w in d["allocation"]},
+                    "claims": {}, "pending_revokes": [],
+                    "reason": None,
+                    "fingerprint": resv.reservation_fingerprint(
+                        d["app_id"], d["items"])}
+            elif t == "reservation_window_confirmed":
+                order = self.reservations.get(d["res_id"])
+                if order is not None and d["window"] not in \
+                        order["confirmed_windows"]:
+                    order["confirmed_windows"].append(d["window"])
+            elif t == "reservation_confirmed":
+                order = self.reservations[d["res_id"]]
+                order["state"] = "confirmed"
+                order["phase"] = "confirmed"
+            elif t in ("reservation_rejected",):
+                if d["res_id"] in self.reservations:
+                    order = self.reservations[d["res_id"]]
+                    order["state"] = "rejected"
+                    order["phase"] = "rejected"
+                    order["reason"] = d["reason"]
+                else:
+                    self.reservations[d["res_id"]] = {
+                        "res_id": d["res_id"], "app_id": d.get("app_id"),
+                        "items": None, "allocation": {},
+                        "state": "rejected", "phase": "rejected",
+                        "confirmed_windows": [], "revoked_windows": [],
+                        "issued": {}, "released": {}, "claims": {},
+                        "pending_revokes": [], "reason": d["reason"],
+                        "fingerprint": None}
+            elif t == "reservation_cancel_requested":
+                order = self.reservations[d["res_id"]]
+                self.cancel_orders[d["cancel_id"]] = {
+                    "cancel_id": d["cancel_id"], "res_id": d["res_id"],
+                    "state": "waiting", "ack_windows": [], "reason": None}
+                if d["cancel_id"] not in order["pending_revokes"]:
+                    order["pending_revokes"].append(d["cancel_id"])
+            elif t == "reservation_cancel_rejected":
+                self.cancel_orders[d["cancel_id"]] = {
+                    "cancel_id": d["cancel_id"], "res_id": d["res_id"],
+                    "state": "rejected", "ack_windows": [],
+                    "reason": d["reason"]}
+            elif t == "reservation_stock_returned":
+                order = self.reservations.get(d["res_id"])
+                if order is not None:
+                    order["released"][d["window"]] = dict(d["released"])
+            elif t == "reservation_cancelled":
+                order = self.reservations[d["res_id"]]
+                order["state"] = "cancelled"
+                order["phase"] = "cancelled"
+                cancel = self.cancel_orders.get(d["cancel_id"])
+                if cancel is not None:
+                    cancel["state"] = "done"
+                    cancel["ack_windows"] = list(d["windows"])
+                if d["cancel_id"] in order["pending_revokes"]:
+                    order["pending_revokes"].remove(d["cancel_id"])
+            elif t in ("claim_recorded", "reservation_reconciled_claim"):
+                order = self.reservations.get(d["res_id"])
+                if order is None:
+                    continue
+                key = (d["window"], d["op_id"])
+                if key in order["claims"]:
+                    continue
+                order["claims"][key] = {
+                    "window": d["window"], "op_id": d["op_id"],
+                    "item": d["item"], "qty": d["qty"],
+                    "fingerprint": resv.claim_fingerprint(
+                        d["res_id"], d["item"], d["qty"]),
+                    "confirmed_at": d.get("confirmed_at")}
+                issued = order["issued"].setdefault(d["window"], {})
+                issued[d["item"]] = issued.get(d["item"], 0) + d["qty"]
+            elif t == "reservation_reconciled_return":
+                order = self.reservations.get(d["res_id"])
+                if order is not None:
+                    order["released"][d["window"]] = dict(d["released"])
+        # 重算影子可用余量：起始库存 − 仍有效（未取消/未收回）预留
+        self.available = {}
+        for w, rec in self.window_stock.items():
+            if not rec["acked"]:
+                continue
+            self.available[w] = dict(rec["initial"])
+        for order in self.reservations.values():
+            if order["state"] == "rejected":
+                continue
+            for w, pool in order["allocation"].items():
+                bucket = self.available.setdefault(w, {})
+                released = order["released"].get(w, {})
+                for item, qty in pool.items():
+                    still_held = qty - released.get(item, 0)
+                    bucket[item] = bucket.get(item, 0) - still_held
+        # 取消单若预约已 cancelled 但取消单仍 waiting，标记其实际窗口进度
+        for cancel in self.cancel_orders.values():
+            order = self.reservations.get(cancel["res_id"])
+            if order is not None and order["state"] == "cancelled":
+                cancel["state"] = "done"
+                cancel["ack_windows"] = sorted(order["allocation"])

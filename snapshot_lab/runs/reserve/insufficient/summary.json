@@ -1,0 +1,188 @@
+{
+  "end_time": 20.0,
+  "messages_dropped": 0,
+  "messages_sent": 12,
+  "reserve": {
+    "accepted": {
+      "allocation": {
+        "T1": {
+          "glove": 2,
+          "manual": 1
+        }
+      },
+      "res_id": "ROK",
+      "state": "waiting"
+    },
+    "applications": {
+      "APP-BIG": {
+        "fingerprint": "494097e1fb31da2877226933af68af59b15300ef8c069b30ea08740c866c51b2",
+        "items": {
+          "glove": 100,
+          "meter": 1
+        },
+        "registered_at": 3.0
+      },
+      "APP-OK": {
+        "fingerprint": "b47f20e10585c85e4f07d1d2cb3fb2b1aa112f29b09884ad2cbfa9faedf50c48",
+        "items": {
+          "glove": 2,
+          "manual": 1
+        },
+        "registered_at": 4.5
+      }
+    },
+    "cancels": {},
+    "rejected": {
+      "reason": "insufficient_stock",
+      "res_id": "RBAD",
+      "state": "rejected"
+    },
+    "reservations": {
+      "RBAD": {
+        "allocation": {},
+        "app_id": "APP-BIG",
+        "claims": [],
+        "confirmed_windows": [],
+        "issued": {},
+        "items": null,
+        "pending_windows": [],
+        "reason": "insufficient_stock",
+        "released": {},
+        "res_id": "RBAD",
+        "state": "rejected"
+      },
+      "ROK": {
+        "allocation": {
+          "T1": {
+            "glove": 2,
+            "manual": 1
+          }
+        },
+        "app_id": "APP-OK",
+        "claims": [],
+        "confirmed_windows": [
+          "T1"
+        ],
+        "issued": {
+          "T1": {}
+        },
+        "items": {
+          "glove": 2,
+          "manual": 1
+        },
+        "pending_windows": [],
+        "reason": null,
+        "released": {
+          "T1": {}
+        },
+        "res_id": "ROK",
+        "state": "confirmed"
+      }
+    },
+    "window_stock": {
+      "T1": {
+        "acked": true,
+        "available": {
+          "glove": 3,
+          "manual": 2,
+          "probe": 2
+        },
+        "initial": {
+          "glove": 5,
+          "manual": 3,
+          "probe": 2
+        },
+        "known": true,
+        "window": "T1"
+      },
+      "T2": {
+        "acked": true,
+        "available": {
+          "glove": 4,
+          "manual": 6,
+          "probe": 3
+        },
+        "initial": {
+          "glove": 4,
+          "manual": 6,
+          "probe": 3
+        },
+        "known": true,
+        "window": "T2"
+      },
+      "T3": {
+        "acked": true,
+        "available": {
+          "glove": 2,
+          "manual": 2,
+          "meter": 4,
+          "probe": 5
+        },
+        "initial": {
+          "glove": 2,
+          "manual": 2,
+          "meter": 4,
+          "probe": 5
+        },
+        "known": true,
+        "window": "T3"
+      }
+    },
+    "window_views": {
+      "T1": {
+        "available": {
+          "glove": 3,
+          "manual": 2,
+          "probe": 2
+        },
+        "held": {
+          "glove": 2,
+          "manual": 1
+        },
+        "initial": {
+          "glove": 5,
+          "manual": 3,
+          "probe": 2
+        },
+        "issued": {},
+        "registered": true,
+        "terminal": "T1"
+      },
+      "T2": {
+        "available": {
+          "glove": 4,
+          "manual": 6,
+          "probe": 3
+        },
+        "held": {},
+        "initial": {
+          "glove": 4,
+          "manual": 6,
+          "probe": 3
+        },
+        "issued": {},
+        "registered": true,
+        "terminal": "T2"
+      },
+      "T3": {
+        "available": {
+          "glove": 2,
+          "manual": 2,
+          "meter": 4,
+          "probe": 5
+        },
+        "held": {},
+        "initial": {
+          "glove": 2,
+          "manual": 2,
+          "meter": 4,
+          "probe": 5
+        },
+        "issued": {},
+        "registered": true,
+        "terminal": "T3"
+      }
+    }
+  },
+  "scenario": "insufficient"
+}

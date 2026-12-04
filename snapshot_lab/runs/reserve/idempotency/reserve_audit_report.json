@@ -1,0 +1,16 @@
+{
+  "confirmed_reservations": [
+    "RID"
+  ],
+  "hash_chains_ok": true,
+  "rejected_reservations": [
+    "RID2"
+  ],
+  "scenario": "idempotency",
+  "violations": [],
+  "windows": [
+    "T1",
+    "T2",
+    "T3"
+  ]
+}

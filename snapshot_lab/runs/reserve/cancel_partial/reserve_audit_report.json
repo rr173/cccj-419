@@ -1,0 +1,15 @@
+{
+  "confirmed_reservations": [
+    "RP",
+    "RP2"
+  ],
+  "hash_chains_ok": true,
+  "rejected_reservations": [],
+  "scenario": "cancel_partial",
+  "violations": [],
+  "windows": [
+    "T1",
+    "T2",
+    "T3"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "confirmed_reservations": [
+    "ROK"
+  ],
+  "hash_chains_ok": true,
+  "rejected_reservations": [
+    "RBAD"
+  ],
+  "scenario": "insufficient",
+  "violations": [],
+  "windows": [
+    "T1",
+    "T2",
+    "T3"
+  ]
+}
