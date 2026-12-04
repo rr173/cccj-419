@@ -20,6 +20,10 @@ from typing import Dict, List, Optional
 
 from engine import Actor, canonical, sha256_text
 from exercise import apply_swap, grade, replay_answer, same_term, verify_handoff_state
+from relayout import (
+    EMPTY, explain_blockage, joint_legal, plan_path,
+    validate_order_input, validate_registration,
+)
 
 
 class Coordinator(Actor):
@@ -50,6 +54,15 @@ class Coordinator(Actor):
         self.mig_orders: Dict[str, dict] = {}
         # 学员操作编号 -> (ex_id, 内容指纹)，同号改内容拒绝
         self.op_index: Dict[str, dict] = {}
+        # ============================================================
+        # 安全换版后台状态
+        # relayout_groups[gid] = {
+        #   members, cell_sizes, card_topics, required_topics,
+        #   current_layout, active_order|None, registration_hash
+        # }
+        self.relayout_groups: Dict[str, dict] = {}
+        # 换版单：order_id -> 工作流状态（waiting/done/rejected 全留痕）
+        self.relayout_orders: Dict[str, dict] = {}
         self._maint_on = False
 
     # -------------------------------------------------------------- 入口
@@ -260,6 +273,9 @@ class Coordinator(Actor):
             return self._on_submit_record(payload)
         if ptype == "EX_STATUS":
             return self._on_ex_status(payload)
+        if ptype == "RELAYOUT_HOLD_NOTIFY":
+            # 终端占屏/解除的主动通知（尽力而为，丢失也有维护节拍查询兜底）
+            return {"type": "ACK", "accepted": True}
         # 终端主动消息在截图协议中不存在
         raise ValueError(f"coordinator 未知消息 {ptype}")
 
@@ -636,6 +652,410 @@ class Coordinator(Actor):
             "header_hash": rec["header"]["header_hash"],
         }
 
+    # ====================================================== 安全换版：登记
+    RELAYOUT_TIMEOUT = 2.0
+    RELAYOUT_RETRIES = 10_000
+
+    def register_relayout_group(self, gid: str, members: List[str],
+                                cell_sizes: Dict[str, int],
+                                card_topics: Dict[int, str],
+                                required_topics: List[str],
+                                current_layout: Dict[str, List[int]]) -> dict:
+        """教员登记一组终端：卡-主题对应、当前布局、本场必讲主题。
+
+        同组重送登记且内容一致 -> 幂等返回；改内容 -> 拒绝。
+        """
+        if gid in self.relayout_groups:
+            old = self.relayout_groups[gid]
+            fp_new = self._group_fingerprint(
+                members, cell_sizes, card_topics, required_topics,
+                current_layout)
+            if old["registration_hash"] == fp_new:
+                return {"group": gid, "accepted": True, "idempotent": True}
+            return {"group": gid, "accepted": False,
+                    "reason": "group_redefined"}
+        reason = validate_registration(
+            members, cell_sizes, card_topics, required_topics, current_layout)
+        if reason is not None:
+            self.log("relayout_group_rejected", {"group": gid, "reason": reason})
+            return {"group": gid, "accepted": False, "reason": reason}
+        rec = {
+            "members": list(members),
+            "cell_sizes": {t: cell_sizes[t] for t in members},
+            # 卡-主题统一以字符串键存储，保证 JSON 落盘/重读后哈希稳定
+            "card_topics": {str(k): v for k, v in card_topics.items()},
+            "required_topics": list(required_topics),
+            "current_layout": {t: list(current_layout[t]) for t in members},
+            "active_order": None,
+            "registration_hash": self._group_fingerprint(
+                members, cell_sizes, card_topics, required_topics,
+                current_layout),
+        }
+        self.relayout_groups[gid] = rec
+        # 入日志内容全部深拷贝，绝不与可变运行期状态共享容器
+        logged_layout = {t: list(v) for t, v in rec["current_layout"].items()}
+        self.log("relayout_group_registered", {
+            "group": gid, "members": list(members),
+            "cell_sizes": dict(rec["cell_sizes"]),
+            "card_topics": dict(rec["card_topics"]),
+            "required_topics": list(rec["required_topics"]),
+            "current_layout": logged_layout,
+            "registration_hash": rec["registration_hash"]})
+        return {"group": gid, "accepted": True}
+
+    @staticmethod
+    def _group_fingerprint(members, cell_sizes, card_topics,
+                           required_topics, current_layout) -> str:
+        return sha256_text(canonical({
+            "members": sorted(members),
+            "cell_sizes": cell_sizes,
+            "card_topics": {str(k): v for k, v in card_topics.items()},
+            "required_topics": list(required_topics),
+            "current_layout": current_layout,
+        }))
+
+    @staticmethod
+    def _int_topics(group: dict) -> Dict[int, str]:
+        return {int(k): v for k, v in group["card_topics"].items()}
+
+    @staticmethod
+    def _order_fingerprint(gid, target, spares) -> str:
+        return sha256_text(canonical({
+            "group": gid, "target": target, "spares": sorted(spares)}))
+
+    # ---------------------------------------------------------- 提交换版单
+    def submit_relayout(self, order_id: str, gid: str,
+                        target: Dict[str, List[int]],
+                        spares: List[int]) -> dict:
+        """按换版编号提交各屏完整目标布局与备用卡。
+
+        返回 waiting（已受理，路径规划与逐屏切换在后台推进）或 rejected。
+        同号同内容重送返回同一单；同号改内容拒绝；每组一次只办一单。
+        """
+        if order_id in self.relayout_orders:
+            old = self.relayout_orders[order_id]
+            fp = self._order_fingerprint(gid, target, spares)
+            if old["fingerprint"] == fp:
+                return {"order_id": order_id, "state": old["state"],
+                        "idempotent": True, "reason": old.get("reason")}
+            return {"order_id": order_id, "state": "rejected",
+                    "reason": "order_id_content_conflict"}
+        group = self.relayout_groups.get(gid)
+        if group is None:
+            return self._reject_relayout(
+                order_id, gid, target, spares, "unknown_group", began=False)
+        if group["active_order"] is not None:
+            return {"order_id": order_id, "state": "rejected",
+                    "reason": "another_order_in_flight",
+                    "blocking_order": group["active_order"]}
+        reason = validate_order_input(
+            group["members"], group["cell_sizes"], self._int_topics(group),
+            group["required_topics"], group["current_layout"], target, spares)
+        if reason is not None:
+            return self._reject_relayout(
+                order_id, gid, target, spares, reason, began=False)
+        order = {
+            "order_id": order_id, "group": gid,
+            "target": {t: list(target[t]) for t in group["members"]},
+            "spares": sorted(spares),
+            "fingerprint": self._order_fingerprint(gid, target, spares),
+            "state": "waiting", "reason": None,
+            # 规划与执行进度
+            "path": None, "cursor": 0,
+            "driving": False,
+            "held_snapshot": {},
+            "applied": {t: False for t in group["members"]},
+            "actual": {t: None for t in group["members"]},
+            "attempts": 0,
+            "blocked": None,
+        }
+        self.relayout_orders[order_id] = order
+        group["active_order"] = order_id
+        self.log("relayout_order_submitted", {
+            "order_id": order_id, "group": gid,
+            "target": order["target"], "spares": order["spares"],
+            "fingerprint": order["fingerprint"]})
+        self._arm_maint()
+        # 同步做一次规划尝试；占屏挡住则留给维护节拍在解除后续办
+        self._plan_and_drive(order)
+        return {"order_id": order_id, "state": order["state"],
+                "reason": order.get("reason")}
+
+    def _reject_relayout(self, order_id, gid, target, spares, reason,
+                         began) -> dict:
+        order = {
+            "order_id": order_id, "group": gid,
+            "target": ({t: list(v) for t, v in target.items()}
+                       if isinstance(target, dict) else None),
+            "spares": sorted(spares) if isinstance(spares, list) else [],
+            "fingerprint": self._order_fingerprint(gid, target or {}, spares or []),
+            "state": "rejected", "reason": reason, "path": None,
+            "cursor": 0, "driving": False, "began": began,
+        }
+        self.relayout_orders[order_id] = order
+        self.log("relayout_order_rejected", {
+            "order_id": order_id, "group": gid, "reason": reason})
+        return {"order_id": order_id, "state": "rejected", "reason": reason}
+
+    # ---------------------------------------------------------- 规划与驱动
+    def _plan_and_drive(self, order: dict) -> None:
+        if order["state"] != "waiting":
+            return
+        group = self.relayout_groups[order["group"]]
+        # 以已知的实际占屏布局为冻结约束重新规划
+        held = {t: lay for t, lay in order["held_snapshot"].items()
+                if lay is not None}
+        path, reason = plan_path(
+            group["members"], group["cell_sizes"], self._int_topics(group),
+            group["required_topics"], group["current_layout"],
+            order["target"], order["spares"], held=held)
+        if path is None:
+            block = explain_blockage(
+                group["members"], group["cell_sizes"], self._int_topics(group),
+                group["required_topics"], group["current_layout"],
+                order["target"], order["spares"], held)
+            if block == "blocked_by_hold":
+                # 占屏一时挡住全部路径：原单等待，解除后续办，不改任何屏幕
+                order["blocked"] = "blocked_by_hold"
+                self.log("relayout_blocked_by_hold", {
+                    "order_id": order["order_id"], "held": list(held)})
+                return
+            # 没有占屏也不存在合法切换路径：明确拒绝，原布局保持不变
+            self._fail_relayout(order, block)
+            return
+        order["path"] = [{t: list(st[t]) for t in group["members"]}
+                         for st in path]
+        order["blocked"] = None
+        order["cursor"] = 0
+        order["applied"] = {t: False for t in group["members"]}
+        self.log("relayout_path_planned", {
+            "order_id": order["order_id"], "steps": len(path) - 1,
+            "held": list(held)})
+        self._drive_path(order)
+
+    def _drive_path(self, order: dict) -> None:
+        """串行驱动路径上的每一步：每步只向一台终端发整屏写入。"""
+        if order["state"] != "waiting" or order["path"] is None:
+            return
+        if order["driving"]:
+            return  # 已有在途写入，ACK/NACK 回调会继续推进
+        group = self.relayout_groups[order["group"]]
+        order["driving"] = True
+        self._drive_next(order, group)
+
+    def _drive_next(self, order: dict, group: dict) -> None:
+        path = order["path"]
+        while order["cursor"] < len(path):
+            prev_st = path[order["cursor"]]
+            next_st = path[order["cursor"] + 1] if \
+                order["cursor"] + 1 < len(path) else None
+            if next_st is None:
+                break
+            term = next(t for t in group["members"]
+                        if list(prev_st[t]) != list(next_st[t]))
+            if order["applied"].get(term):
+                # 该屏这一步已确认过（重入保护）：推进游标继续
+                order["cursor"] += 1
+                continue
+            step = order["cursor"] + 1
+            order["attempts"] += 1
+            self.rpc_send(
+                term,
+                {"type": "RELAYOUT_WRITE", "order_id": order["order_id"],
+                 "group": order["group"], "step": step,
+                 "layout": list(next_st[term])},
+                timeout=self.RELAYOUT_TIMEOUT,
+                on_reply=lambda reply, o=order: self._on_write_ack(o, reply),
+                max_retries=self.RELAYOUT_RETRIES)
+            return
+        # 路径全部发完：逐屏核实实际显示确为目标布局后办结
+        order["driving"] = False
+        self._verify_and_finish(order)
+
+    def _on_write_ack(self, order: dict, reply: dict) -> None:
+        if order["state"] != "waiting":
+            return
+        group = self.relayout_groups.get(order["group"])
+        if group is None or group["active_order"] != order["order_id"]:
+            return
+        if reply.get("type") == "RELAYOUT_WRITE_NACK":
+            order["driving"] = False
+            if reply.get("reason") == "screen_held":
+                # 本机先确认的占屏优先：记下实际冻结内容，重新规划其余屏幕
+                term = reply["terminal"]
+                order["held_snapshot"][term] = list(reply["grid"])
+                self.log("relayout_nack_held", {
+                    "order_id": order["order_id"], "terminal": term,
+                    "grid": list(reply["grid"])})
+                self._plan_and_drive(order)
+                return
+            self._fail_relayout(order, reply.get("reason", "write_rejected"))
+            return
+        term = reply["terminal"]
+        step = reply["step"]
+        order["applied"][term] = True
+        order["actual"][term] = list(reply["grid"])
+        # 后台影子里的当前布局同步为实际上屏内容
+        group["current_layout"][term] = list(reply["grid"])
+        self.log("relayout_step_acknowledged", {
+            "order_id": order["order_id"], "terminal": term, "step": step,
+            "grid": list(reply["grid"])})
+        order["cursor"] = max(order["cursor"], step)
+        # 继续下一步
+        order["driving"] = False
+        self._drive_path(order)
+
+    def _verify_and_finish(self, order: dict) -> None:
+        """路径走完后向各终端核实实际显示；全部等于目标才办结。"""
+        group = self.relayout_groups[order["group"]]
+        pending = set(group["members"])
+        verified = {}
+
+        def _one_reply(reply, p=pending):
+            term = reply["terminal"]
+            verified[term] = reply
+            p.discard(term)
+            if reply.get("held"):
+                order["held_snapshot"][term] = list(reply["grid"])
+            if p:
+                return
+            self._finish_if_on_target(order, verified)
+
+        for term in group["members"]:
+            self.rpc_send(
+                term, {"type": "RELAYOUT_QUERY",
+                       "order_id": order["order_id"]},
+                timeout=self.RELAYOUT_TIMEOUT, on_reply=_one_reply,
+                max_retries=self.RELAYOUT_RETRIES)
+
+    def _finish_if_on_target(self, order: dict, verified: dict) -> None:
+        group = self.relayout_groups[order["group"]]
+        for term in group["members"]:
+            reply = verified.get(term)
+            if reply is None or list(reply["grid"]) != list(
+                    order["target"][term]):
+                # 实际显示与目标不符（如占屏冻结在别处）：按真实状态重新规划
+                if reply is not None:
+                    group["current_layout"][term] = list(reply["grid"])
+                    if reply.get("held"):
+                        order["held_snapshot"][term] = list(reply["grid"])
+                self.log("relayout_verify_mismatch_replan", {
+                    "order_id": order["order_id"],
+                    "terminal": None if reply is None else reply["terminal"]})
+                self._plan_and_drive(order)
+                return
+        # 各屏均已实际显示目标布局：办结，并通知终端清理本单上下文
+        order["state"] = "done"
+        order["blocked"] = None
+        group["active_order"] = None
+        for term in group["members"]:
+            group["current_layout"][term] = list(order["target"][term])
+        self.log("relayout_order_completed", {
+            "order_id": order["order_id"], "group": order["group"],
+            "target": order["target"], "attempts": order["attempts"]})
+        for term in group["members"]:
+            self.rpc_send(
+                term, {"type": "RELAYOUT_CLEAR",
+                       "order_id": order["order_id"]},
+                timeout=self.RELAYOUT_TIMEOUT,
+                max_retries=self.RELAYOUT_RETRIES)
+
+    def _fail_relayout(self, order: dict, reason: str) -> None:
+        order["state"] = "rejected"
+        order["reason"] = reason
+        order["driving"] = False
+        group = self.relayout_groups.get(order["group"])
+        if group is not None and group["active_order"] == order["order_id"]:
+            group["active_order"] = None
+        self.log("relayout_order_rejected", {
+            "order_id": order["order_id"], "group": order["group"],
+            "reason": reason})
+
+    # ---------------------------------------------------------- 查询
+    def query_relayout(self, order_id: str) -> dict:
+        order = self.relayout_orders.get(order_id)
+        if order is None:
+            return {"order_id": order_id, "state": "unknown"}
+        group = self.relayout_groups.get(order["group"])
+        return {
+            "order_id": order_id, "state": order["state"],
+            "group": order["group"], "reason": order.get("reason"),
+            "blocked": order.get("blocked"),
+            "target": (None if order.get("target") is None
+                       else {t: list(v) for t, v in order["target"].items()}),
+            "spares": list(order.get("spares", [])),
+            "planned_steps": (0 if order.get("path") is None
+                              else len(order["path"]) - 1),
+            "cursor": order.get("cursor", 0),
+            "actual": (None if group is None
+                       else {t: list(v) for t, v in
+                             group["current_layout"].items()}),
+            "held": dict(order.get("held_snapshot", {})),
+        }
+
+    def query_relayout_group(self, gid: str) -> dict:
+        group = self.relayout_groups.get(gid)
+        if group is None:
+            return {"group": gid, "known": False}
+        return {
+            "group": gid, "known": True,
+            "members": list(group["members"]),
+            "required_topics": list(group["required_topics"]),
+            "current_layout": {t: list(v) for t, v in
+                               group["current_layout"].items()},
+            "active_order": group["active_order"],
+        }
+
+    # --------------------------------------------- 维护节拍：重启/分区后推进
+    def _relayout_maint(self) -> bool:
+        """推进等待中的换版单。返回 True 表示仍有活，需继续挂节拍。"""
+        busy = False
+        for gid, group in self.relayout_groups.items():
+            oid = group["active_order"]
+            if oid is None:
+                continue
+            order = self.relayout_orders[oid]
+            if order["state"] != "waiting":
+                continue
+            busy = True
+            # 先刷新各终端真实占屏/显示，再按真实状态规划或续驱
+            self._refresh_holds_then_drive(order)
+        return busy
+
+    def _refresh_holds_then_drive(self, order: dict) -> None:
+        group = self.relayout_groups[order["group"]]
+        pending = set(group["members"])
+        snaps = {}
+
+        def _reply(reply, p=pending):
+            snaps[reply["terminal"]] = reply
+            p.discard(reply["terminal"])
+            if p:
+                return
+            changed = False
+            for term, r in snaps.items():
+                if r.get("held"):
+                    new_hold = list(r["grid"])
+                    if order["held_snapshot"].get(term) != new_hold:
+                        order["held_snapshot"][term] = new_hold
+                        changed = True
+                elif term in order["held_snapshot"]:
+                    # 占屏已解除
+                    order["held_snapshot"].pop(term, None)
+                    changed = True
+                group["current_layout"][term] = list(r["grid"])
+            if order["path"] is None or changed or order.get("blocked"):
+                self._plan_and_drive(order)
+            else:
+                self._drive_path(order)
+
+        for term in group["members"]:
+            self.rpc_send(
+                term, {"type": "RELAYOUT_QUERY",
+                       "order_id": order["order_id"]},
+                timeout=self.RELAYOUT_TIMEOUT, on_reply=_reply,
+                max_retries=self.RELAYOUT_RETRIES)
+
     # --------------------------------------------- 维护节拍：重启/分区后推进
     def _arm_maint(self) -> None:
         if self._maint_on:
@@ -685,6 +1105,9 @@ class Coordinator(Actor):
                     "order_id": order["order_id"],
                     "ex_id": order["ex_id"],
                 }, timeout=self.MIG_TIMEOUT, max_retries=self.MIG_RETRIES)
+        # 安全换版：分区/重启/占屏解除后推进等待中的换版单
+        if self._relayout_maint():
+            busy = True
         if busy:
             self._arm_maint()
 
@@ -700,15 +1123,20 @@ class Coordinator(Actor):
         self.exercises = {}
         self.mig_orders = {}
         self.op_index = {}
+        self.relayout_groups = {}
+        self.relayout_orders = {}
         self.outstanding = {}
         self.reply_cache = {}
         self._timers = {}
         self._maint_on = False
         self._rebuild_from_journal()
+        self._rebuild_relayout()
         self.alive = True
         self.log("coordinator_reboot_done", {
             "restored_exercises": sorted(self.exercises),
             "restored_orders": sorted(self.mig_orders),
+            "restored_relayout_groups": sorted(self.relayout_groups),
+            "restored_relayout_orders": sorted(self.relayout_orders),
         })
         self._arm_maint()
 
@@ -810,3 +1238,87 @@ class Coordinator(Actor):
                         "phase": "rejected",
                         "handoff": None, "new_term": None, "result": None,
                         "reason": d["reason"], "began": False}
+
+    # ============================================ 安全换版：重启事件溯源
+    def _rebuild_relayout(self) -> None:
+        """从持久哈希链日志重建换版登记组与换版单（含等待中的单子）。"""
+        for entry in self.journal:
+            t = entry["type"]
+            d = entry["detail"]
+            if t == "relayout_group_registered":
+                self.relayout_groups[d["group"]] = {
+                    "members": list(d["members"]),
+                    # cell_sizes/card_topics 完整存于登记事件（字符串键）
+                    "cell_sizes": dict(d["cell_sizes"]),
+                    "card_topics": {str(k): v for k, v in
+                                    d["card_topics"].items()},
+                    "required_topics": list(d["required_topics"]),
+                    "current_layout": {k: list(v) for k, v in
+                                       d["current_layout"].items()},
+                    "active_order": None,
+                    "registration_hash": d.get("registration_hash", ""),
+                }
+            elif t == "relayout_order_submitted":
+                group = self.relayout_groups[d["group"]]
+                self.relayout_orders[d["order_id"]] = {
+                    "order_id": d["order_id"], "group": d["group"],
+                    "target": {k: list(v) for k, v in d["target"].items()},
+                    "spares": list(d["spares"]),
+                    "fingerprint": d.get("fingerprint", ""),
+                    "state": "waiting", "reason": None, "path": None,
+                    "cursor": 0, "driving": False,
+                    "held_snapshot": {},
+                    "applied": {x: False for x in group["members"]},
+                    "actual": {x: None for x in group["members"]},
+                    "attempts": 0, "blocked": None}
+                group["active_order"] = d["order_id"]
+            elif t == "relayout_path_planned":
+                order = self.relayout_orders.get(d["order_id"])
+                if order is not None:
+                    # 路径本身可由规划器确定性重算，这里只记录步数与游标起点
+                    order["cursor"] = 0
+                    order["blocked"] = None
+            elif t == "relayout_step_acknowledged":
+                order = self.relayout_orders.get(d["order_id"])
+                if order is not None:
+                    group = self.relayout_groups[order["group"]]
+                    order["applied"][d["terminal"]] = True
+                    order["actual"][d["terminal"]] = list(d["grid"])
+                    group["current_layout"][d["terminal"]] = list(d["grid"])
+                    order["cursor"] = max(order["cursor"], d["step"])
+            elif t == "relayout_order_completed":
+                order = self.relayout_orders.get(d["order_id"])
+                if order is not None:
+                    order["state"] = "done"
+                    order["blocked"] = None
+                    group = self.relayout_groups.get(d["group"])
+                    if group is not None:
+                        group["active_order"] = None
+                        group["current_layout"] = {
+                            k: list(v) for k, v in d["target"].items()}
+            elif t == "relayout_order_rejected":
+                if d["order_id"] in self.relayout_orders:
+                    order = self.relayout_orders[d["order_id"]]
+                    order["state"] = "rejected"
+                    order["reason"] = d["reason"]
+                    group = self.relayout_groups.get(d["group"])
+                    if group is not None and \
+                            group["active_order"] == d["order_id"]:
+                        group["active_order"] = None
+                else:
+                    self.relayout_orders[d["order_id"]] = {
+                        "order_id": d["order_id"], "group": d["group"],
+                        "target": None, "spares": [], "fingerprint": "",
+                        "state": "rejected", "reason": d["reason"],
+                        "path": None, "cursor": 0, "driving": False,
+                        "held_snapshot": {}, "applied": {}, "actual": {},
+                        "attempts": 0, "blocked": None}
+            elif t == "relayout_nack_held":
+                order = self.relayout_orders.get(d["order_id"])
+                if order is not None:
+                    order["held_snapshot"][d["terminal"]] = list(d["grid"])
+        # 重建后：等待中的单子 path 为空，由维护节拍按真实占屏重新规划续办
+        for order in self.relayout_orders.values():
+            if order["state"] == "waiting":
+                order["path"] = None
+                order["driving"] = False

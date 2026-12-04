@@ -1,0 +1,11 @@
+{
+  "orders": {
+    "RN": {
+      "intermediate_layouts_checked": 2,
+      "state": "rejected",
+      "violations": []
+    }
+  },
+  "scenario": "no_path",
+  "violations": []
+}

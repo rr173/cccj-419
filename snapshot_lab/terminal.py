@@ -23,6 +23,7 @@ from typing import Dict, List, Optional
 
 from engine import Actor
 from exercise import apply_swap, grade, replay_answer, same_term, verify_handoff_state
+from relayout import EMPTY, is_card, joint_legal
 
 
 class Terminal(Actor):
@@ -50,6 +51,15 @@ class Terminal(Actor):
         #   op_order, submission|None, role: owner|former, handing_order|None
         # }
         self.exercises: Dict[str, dict] = {}
+        # ============================================================
+        # 安全换版状态（本终端本地持久，不共享数据库）
+        # hold = None 未占屏；否则为本地确认时刻固定的整屏内容（含确认信息）
+        self.hold: Optional[dict] = None
+        # relayout_orders[order_id] = {
+        #   group, step, layout, status: active|cleared, applied: bool,
+        #   last_applied_layout
+        # }
+        self.relayout_orders: Dict[str, dict] = {}
         self._open_version(start_time=0.0, start_event="INIT")
         self._sync_timer_on = False
 
@@ -78,6 +88,14 @@ class Terminal(Actor):
     def change_display(self, new_grid: List[int], reason: str) -> None:
         """后台改图落地：立即生效，不因任何截图请求而暂停或锁定。"""
         if not self.alive:
+            return
+        if self.hold is not None:
+            # 本机已占屏：从本地确认起整屏内容固定，任何上屏写入一律拒绝，
+            # 直到本机解除；重启也不解除（hold 由持久日志重建）。
+            self.log("display_write_blocked_by_hold", {
+                "reason": reason, "attempted_grid": list(new_grid),
+                "hold": self.hold,
+            })
             return
         if new_grid == self.grid:
             return
@@ -126,6 +144,128 @@ class Terminal(Actor):
     def current_proof(self) -> dict:
         return self.proof_of(self.version)
 
+    # ============================================================ 本地占屏
+    #
+    # 占屏/解除是本机本地操作：与后台断联时也能办理，先写本机持久哈希链
+    # 日志再生效。占屏从本机确认起固定当时的整屏内容，直到本机解除，
+    # 重启不能解除（hold 从日志重建）。若占屏与切换相遇，以本机先确认的
+    # 操作为准：先占屏则之后的整屏写入全部被闸门挡住。
+    def local_hold(self) -> dict:
+        if not self.alive:
+            return {"accepted": False, "reason": "terminal_down"}
+        if self.hold is not None:
+            # 重复占屏幂等：固定的仍是同一份内容
+            return {"accepted": True, "idempotent": True,
+                    "hold": dict(self.hold)}
+        self.hold = {
+            "held_at": round(self.sim.now, 4),
+            "version": self.version,
+            "grid": list(self.grid),
+        }
+        self.log("screen_hold_confirmed", dict(self.hold))
+        return {"accepted": True, "idempotent": False,
+                "hold": dict(self.hold)}
+
+    def local_release(self) -> dict:
+        if not self.alive:
+            return {"accepted": False, "reason": "terminal_down"}
+        if self.hold is None:
+            return {"accepted": True, "idempotent": True, "hold": None}
+        fixed = dict(self.hold)
+        self.hold = None
+        self.log("screen_hold_released", {
+            "held_at": fixed["held_at"], "released_at": round(self.sim.now, 4),
+            "grid": list(fixed["grid"]),
+        })
+        return {"accepted": True, "idempotent": False, "released": fixed}
+
+    def hold_status(self) -> dict:
+        return {"terminal": self.aid, "held": self.hold is not None,
+                "hold": (None if self.hold is None else dict(self.hold)),
+                "grid": list(self.grid), "version": self.version}
+
+    # ====================================================== 安全换版：消息
+    def _on_relayout_write(self, payload: dict) -> dict:
+        order_id = payload["order_id"]
+        group = payload["group"]
+        step = payload["step"]
+        layout = list(payload["layout"])
+        rec = self.relayout_orders.get(order_id)
+        if rec is not None and rec["status"] == "cleared":
+            # 单子已办结并清理：迟到的旧消息幂等确认，不允许再改动屏幕
+            return {"type": "RELAYOUT_WRITE_ACK", "terminal": self.aid,
+                    "order_id": order_id, "step": step, "applied": True,
+                    "idempotent": True, "grid": list(self.grid)}
+        if rec is not None and step < rec["step"]:
+            # 过期消息（重传乱序/迟到）：不能让屏幕退回已过去的中间布局
+            self.log("relayout_stale_write_ignored", {
+                "order_id": order_id, "step": step,
+                "current_step": rec["step"]})
+            return {"type": "RELAYOUT_WRITE_ACK", "terminal": self.aid,
+                    "order_id": order_id, "step": step, "applied": True,
+                    "idempotent": True, "grid": list(self.grid),
+                    "stale": True}
+        if len(layout) != self.grid_size or any(
+                c != EMPTY and not is_card(c) for c in layout):
+            return {"type": "RELAYOUT_WRITE_NACK", "terminal": self.aid,
+                    "order_id": order_id, "step": step,
+                    "reason": "bad_layout"}
+        # 占屏闸门：本机先确认的占屏优先于任何切换写入
+        if self.hold is not None:
+            self.log("relayout_write_held", {
+                "order_id": order_id, "step": step,
+                "attempted_grid": layout, "hold": self.hold})
+            return {"type": "RELAYOUT_WRITE_NACK", "terminal": self.aid,
+                    "order_id": order_id, "step": step,
+                    "reason": "screen_held", "held": True,
+                    "grid": list(self.grid), "version": self.version}
+        if rec is None:
+            rec = {"group": group, "step": step, "status": "active",
+                   "last_applied_layout": None}
+            self.relayout_orders[order_id] = rec
+        if step == rec["step"] and rec["last_applied_layout"] is not None \
+                and tuple(rec["last_applied_layout"]) == tuple(layout):
+            # 同一步的重传：幂等返回，不重复上屏
+            return {"type": "RELAYOUT_WRITE_ACK", "terminal": self.aid,
+                    "order_id": order_id, "step": step, "applied": True,
+                    "idempotent": True, "grid": list(self.grid)}
+        # 整屏原子替换：一次换完整屏，沿用现有版本历史与消息模拟
+        self.change_display(layout, reason=f"relayout:{order_id}#s{step}")
+        rec["step"] = step
+        rec["status"] = "active"
+        rec["last_applied_layout"] = list(layout)
+        self.log("relayout_layout_applied", {
+            "order_id": order_id, "group": group, "step": step,
+            "grid": list(self.grid), "version": self.version,
+        })
+        return {"type": "RELAYOUT_WRITE_ACK", "terminal": self.aid,
+                "order_id": order_id, "step": step, "applied": True,
+                "grid": list(self.grid), "version": self.version}
+
+    def _on_relayout_query(self, payload: dict) -> dict:
+        order_id = payload["order_id"]
+        rec = self.relayout_orders.get(order_id)
+        return {
+            "type": "RELAYOUT_QUERY_REPLY", "terminal": self.aid,
+            "order_id": order_id,
+            "grid": list(self.grid), "version": self.version,
+            "held": self.hold is not None,
+            "hold": (None if self.hold is None else dict(self.hold)),
+            "known_order": rec is not None,
+            "order_status": (None if rec is None else rec["status"]),
+            "applied_step": (None if rec is None else rec["step"]),
+        }
+
+    def _on_relayout_clear(self, payload: dict) -> dict:
+        order_id = payload["order_id"]
+        rec = self.relayout_orders.get(order_id)
+        if rec is not None:
+            rec["status"] = "cleared"
+            self.log("relayout_order_cleared_locally", {
+                "order_id": order_id, "final_grid": list(self.grid)})
+        return {"type": "RELAYOUT_CLEAR_ACK", "terminal": self.aid,
+                "order_id": order_id}
+
     # ============================================================ 消息分发
     def dispatch(self, payload: dict) -> dict:
         ptype = payload["type"]
@@ -137,6 +277,13 @@ class Terminal(Actor):
             return self._on_commit(payload)
         if ptype == "STATE_QUERY":
             return {"type": "STATE_REPLY", "proof": self.current_proof()}
+        # --------------------------------------------- 安全换版协议
+        if ptype == "RELAYOUT_WRITE":
+            return self._on_relayout_write(payload)
+        if ptype == "RELAYOUT_QUERY":
+            return self._on_relayout_query(payload)
+        if ptype == "RELAYOUT_CLEAR":
+            return self._on_relayout_clear(payload)
         # --------------------------------------------- 整理练习 / 换机协议
         if ptype == "EX_OPEN":
             return self._on_ex_open(payload)
@@ -685,6 +832,10 @@ class Terminal(Actor):
         self.exercises = {}
         self._sync_timer_on = False
         self._recover_exercises()
+        # 占屏与换版进度同样由日志重建：重启不能解除占屏
+        self.hold = None
+        self.relayout_orders = {}
+        self._recover_relayout()
         self.alive = True
         self.log("terminal_reboot_done", {
             "restored_version": self.version,
@@ -767,3 +918,30 @@ class Terminal(Actor):
                     and e["detail"]["op_id"] == op_id:
                 return True
         return False
+
+    def _recover_relayout(self) -> None:
+        """从哈希链日志重建本地占屏与各换版单的上屏进度（事件溯源）。"""
+        for entry in self.journal:
+            etype = entry["type"]
+            d = entry["detail"]
+            if etype == "screen_hold_confirmed":
+                self.hold = {
+                    "held_at": d["held_at"], "version": d["version"],
+                    "grid": list(d["grid"])}
+            elif etype == "screen_hold_released":
+                self.hold = None
+            elif etype == "relayout_layout_applied":
+                rec = self.relayout_orders.setdefault(d["order_id"], {
+                    "group": d["group"], "step": d["step"],
+                    "status": "active",
+                    "last_applied_layout": list(d["grid"])})
+                # 只采纳不早于当前进度的写入：过期消息的重建不能回退屏幕
+                if d["step"] >= rec["step"]:
+                    rec["step"] = d["step"]
+                    rec["last_applied_layout"] = list(d["grid"])
+                    rec["status"] = "active"
+            elif etype == "relayout_order_cleared_locally":
+                rec = self.relayout_orders.setdefault(d["order_id"], {
+                    "group": None, "step": -1, "status": "cleared",
+                    "last_applied_layout": None})
+                rec["status"] = "cleared"

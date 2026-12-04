@@ -1,0 +1,44 @@
+{
+  "groups": {
+    "GN": {
+      "card_topics": {
+        "1": "A",
+        "2": "B",
+        "3": "C",
+        "4": "D"
+      },
+      "cell_sizes": {
+        "T1": 2,
+        "T2": 2
+      },
+      "members": [
+        "T1",
+        "T2"
+      ],
+      "required_topics": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ]
+    }
+  },
+  "orders": {
+    "RN": {
+      "group": "GN",
+      "reason": "no_feasible_path",
+      "spares": [],
+      "state": "rejected",
+      "target": {
+        "T1": [
+          3,
+          4
+        ],
+        "T2": [
+          1,
+          2
+        ]
+      }
+    }
+  }
+}

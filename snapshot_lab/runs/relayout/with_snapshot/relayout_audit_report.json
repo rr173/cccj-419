@@ -1,0 +1,11 @@
+{
+  "orders": {
+    "R1": {
+      "intermediate_layouts_checked": 5,
+      "state": "done",
+      "violations": []
+    }
+  },
+  "scenario": "with_snapshot",
+  "violations": []
+}

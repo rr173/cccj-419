@@ -1,0 +1,2 @@
+{"actor": "T1", "detail": {"change_id": "chg-000001", "new_grid": [1, 2], "old_grid": [1, 1], "old_version": 1, "reason": "init"}, "entry_hash": "217e86298c1ecc1d6319a11f1162709e1d0e77e80f97405464efb44835c8c2e7", "event_id": "evt-000002", "prev_hash": "GENESIS", "time": 0.0, "type": "display_change"}
+{"actor": "T1", "detail": {"end_time": 7.0}, "entry_hash": "d3e10a6ace5d5a556dfe91beb58379651e10a4d351f2a02c0f38e64e62b688e0", "event_id": "evt-000008", "prev_hash": "217e86298c1ecc1d6319a11f1162709e1d0e77e80f97405464efb44835c8c2e7", "time": 7.0, "type": "simulation_end"}

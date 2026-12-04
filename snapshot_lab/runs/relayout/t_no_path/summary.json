@@ -1,0 +1,82 @@
+{
+  "actual_layouts": {
+    "T1": [
+      1,
+      2
+    ],
+    "T2": [
+      3,
+      4
+    ]
+  },
+  "end_time": 7.0,
+  "holds": {
+    "T1": {
+      "grid": [
+        1,
+        2
+      ],
+      "held": false,
+      "hold": null,
+      "terminal": "T1",
+      "version": 2
+    },
+    "T2": {
+      "grid": [
+        3,
+        4
+      ],
+      "held": false,
+      "hold": null,
+      "terminal": "T2",
+      "version": 2
+    }
+  },
+  "messages_dropped": 0,
+  "messages_sent": 0,
+  "relayout": {
+    "groups": {
+      "GN": {
+        "card_topics": {
+          "1": "A",
+          "2": "B",
+          "3": "C",
+          "4": "D"
+        },
+        "cell_sizes": {
+          "T1": 2,
+          "T2": 2
+        },
+        "members": [
+          "T1",
+          "T2"
+        ],
+        "required_topics": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      }
+    },
+    "orders": {
+      "RN": {
+        "group": "GN",
+        "reason": "no_feasible_path",
+        "spares": [],
+        "state": "rejected",
+        "target": {
+          "T1": [
+            3,
+            4
+          ],
+          "T2": [
+            1,
+            2
+          ]
+        }
+      }
+    }
+  },
+  "scenario": "t_no_path"
+}

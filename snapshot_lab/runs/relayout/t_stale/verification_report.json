@@ -1,0 +1,9 @@
+{
+  "frozen_verified": [],
+  "hash_chains_ok": true,
+  "messages_paired": 24,
+  "messages_sent": 24,
+  "naive_findings": [],
+  "scenario": "t_stale",
+  "scorable_diffs": []
+}

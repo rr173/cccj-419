@@ -1,0 +1,124 @@
+{
+  "actual_layouts": {
+    "T1": [
+      2,
+      4,
+      6,
+      8
+    ],
+    "T2": [
+      1,
+      3,
+      5,
+      7
+    ],
+    "T3": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "end_time": 45.0,
+  "holds": {
+    "T1": {
+      "grid": [
+        2,
+        4,
+        6,
+        8
+      ],
+      "held": false,
+      "hold": null,
+      "terminal": "T1",
+      "version": 4
+    },
+    "T2": {
+      "grid": [
+        1,
+        3,
+        5,
+        7
+      ],
+      "held": false,
+      "hold": null,
+      "terminal": "T2",
+      "version": 3
+    },
+    "T3": {
+      "grid": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "held": false,
+      "hold": null,
+      "terminal": "T3",
+      "version": 2
+    }
+  },
+  "messages_dropped": 0,
+  "messages_sent": 68,
+  "relayout": {
+    "groups": {
+      "G1": {
+        "card_topics": {
+          "1": "A",
+          "2": "A",
+          "3": "B",
+          "4": "B",
+          "5": "C",
+          "6": "C",
+          "7": "D",
+          "8": "D"
+        },
+        "cell_sizes": {
+          "T1": 4,
+          "T2": 4,
+          "T3": 4
+        },
+        "members": [
+          "T1",
+          "T2",
+          "T3"
+        ],
+        "required_topics": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      }
+    },
+    "orders": {
+      "R1": {
+        "group": "G1",
+        "reason": null,
+        "spares": [],
+        "state": "done",
+        "target": {
+          "T1": [
+            2,
+            4,
+            6,
+            8
+          ],
+          "T2": [
+            1,
+            3,
+            5,
+            7
+          ],
+          "T3": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  },
+  "scenario": "hold_reboot"
+}
